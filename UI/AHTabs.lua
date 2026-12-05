@@ -292,9 +292,39 @@ end)
 ---------------------------------------------------------------------------
 local GREEN = "|cff4cd137"
 local function CF()
-    S().craftTab = S().craftTab or { profitable = true, sort = { key = "batch", desc = true } }
-    return S().craftTab
+    S().craftTab = S().craftTab or { profitable = true, sort = { key = "gpd", desc = true } }
+    local f = S().craftTab
+    -- LOCAL MODIFICATION (2026-12-05): fast sellers first, once (was: batch profit)
+    if not f.speedSorted then f.speedSorted = true; f.sort = { key = "gpd", desc = true } end
+    return f
 end
+
+---------------------------------------------------------------------------
+-- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
+--   A batch that sells out in half a day can be crafted again tomorrow with its profit, while
+--   one that takes four days ties the gold up. So besides the batch profit:
+--     gpd   gold a day: the batch's profit over the days it takes to sell (at least MIN_DAYS:
+--           crafting, posting and the auction house never turn over instantly)
+--     roi   return a day: that profit against the gold the batch costs, per day. With little
+--           gold this is what grows it fastest, because the profit goes straight back in.
+--     each  how long one unit takes to sell, on average, at your share of the market
+---------------------------------------------------------------------------
+local MIN_DAYS = 0.25
+local function Speed(r)
+    local b = r.batch
+    if not (b and b.days and b.profit) then return end
+    local days = math.max(MIN_DAYS, b.days)
+    r.days, r.gpd = b.days, b.profit / days
+    if (b.capital or 0) > 0 then r.roi = b.profit / b.capital / days end
+    if b.perDay and b.perDay > 0 then r.unitHours = 24 / (b.perDay * 0.75) end
+end
+local function Hours(h)
+    if not h then return "?" end
+    if h < 1 then return math.max(1, math.floor(h * 60 + 0.5)) .. "m" end
+    if h < 48 then return string.format(h < 10 and "%.1fh" or "%.0fh", h) end
+    return string.format("%.1fd", h / 24)
+end
+local function Pct(v) return v and (string.format(v >= 1 and "%.0f%%" or "%.0f%%", v * 100)) or "-" end
 
 local function CraftRows()
     local f = CF()
@@ -310,6 +340,7 @@ local function CraftRows()
                 local r = { id = id, e = e, prof = rec.p, perDay = PT and PT.PerDay(e), batch = b and b.crafts and b or nil, batchInfo = b }
                 r.excl = PT and PT.Exclusivity(e)
                 r.market = PT and PT.Market(e)
+                Speed(r)
                 local ok = not ((f.minPerDay or 0) > 0 and (r.perDay or 0) < f.minPerDay)
                 if f.chances and not (r.market == "under" or r.market == "rare") then ok = false end
                 if ok then rows[#rows + 1] = r end
@@ -361,10 +392,11 @@ local function BuildCraft(page)
 
     list = W.ListView(page, {
         { key = "name", title = "Recipe", flex = true, justify = "LEFT", asc = true, sort = function(r) return r.e.name or "" end },
-        { key = "prof", title = "Profession", width = 80, justify = "LEFT", asc = true, sort = function(r) return r.prof or "" end },
         { key = "profit", title = "Each", width = 56, sort = function(r) return r.e.profitBuy end, tip = "Profit from one craft, buying the materials here today, after the auction house cut." },
         { key = "day", title = "/day", width = 34, sort = function(r) return r.perDay end, tip = "How many of the product sell a day." },
         { key = "batch", title = "Batch", width = 60, sort = function(r) return r.batch and r.batch.profit end, tip = "Profit from crafting a batch now and selling it over about two days." },
+        { key = "gpd", title = "Gold/day", width = 62, sort = function(r) return r.gpd end, tip = "The batch's profit for each day it takes to sell. Fast sellers rank high: their gold comes back sooner, to craft again." },
+        { key = "roi", title = "Back/day", width = 54, sort = function(r) return r.roi end, tip = "Profit back on the gold you put in, for each day it takes to sell. With little gold this grows it fastest: the profit goes straight back into the next batch." },
         { key = "excl", title = "Excl.", width = 36, sort = function(r) return r.excl end, tip = "Exclusivity, 0-100: how hard it is to make (rare recipe, high skill, scarce materials, few listed). Color is the market: green undersupplied, purple rare, red oversupplied, white common." },
     }, {
         icon = function(r) return r.e.outputID and ns.ItemIcon(r.e.outputID) or 134400 end,
@@ -379,10 +411,11 @@ local function BuildCraft(page)
                 else cdText = RED .. "  " .. ns.Tr("(on cooldown)") .. "|r" end
             end
             row.cols.name:SetText((r.e.name or "?") .. cdText)
-            row.cols.prof:SetText(GRAY .. ns.Tr(r.prof or "") .. "|r")
             row.cols.profit:SetText(Signed(r.e.profitBuy))
             row.cols.day:SetText(r.perDay and (r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay)) or GRAY .. "?|r")
             row.cols.batch:SetText(r.batch and Signed(r.batch.profit) or GRAY .. "-|r")
+            row.cols.gpd:SetText(r.gpd and Signed(r.gpd) or GRAY .. "-|r")
+            row.cols.roi:SetText(r.roi and ((r.roi >= 0.5 and GREEN or (r.roi >= 0.15 and "|cffffffff" or GRAY)) .. Pct(r.roi) .. "|r") or GRAY .. "-|r")
             row.cols.excl:SetText(ns.ProfTags and ns.ProfTags.ExclText(r.e) or "")
         end,
         onClick = function(r) T.craftSel = r.id; list:DrawRows(); T.ShowCraft(r) end,
@@ -396,6 +429,10 @@ local function BuildCraft(page)
             if r.e.sale then GameTooltip:AddDoubleLine(ns.Tr("Sells for (after the cut)"), Money(r.e.sale), 1, 0.82, 0, 1, 1, 1) end
             if r.perDay then GameTooltip:AddDoubleLine(ns.Tr("Sells a day"), r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay), 1, 0.82, 0, 1, 1, 1) end
             if r.batch then GameTooltip:AddDoubleLine(ns.Tr("Batch now"), string.format("%d: %s", r.batch.crafts, Signed(r.batch.profit)), 1, 0.82, 0, 1, 1, 1) end
+            if r.unitHours then GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1) end
+            if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
+            if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
+            if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
             local cd = ns.Cooldowns and ns.Cooldowns.Describe(r.id)
             if cd then GameTooltip:AddLine(cd, 0.6, 0.6, 0.6) end
             GameTooltip:AddLine(ns.Tr("Click: materials and who can craft it"), 0.5, 0.5, 0.5)
@@ -602,7 +639,13 @@ function T.ShowCraft(r)
         local ready, within = ns.Cooldowns.Charges(r.id, 2 * 86400)
         cdLine = "\n" .. GRAY .. cdLine .. string.format(ns.Tr("; %d ready now, %d in the next 2 days"), ready or 0, within or 0) .. "|r"
     end
-    d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
+    -- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
+    local speed = ""
+    if r.gpd then
+        speed = "\n" .. string.format(ns.Tr("One sells in about %s. Gold back: %s a day"), Hours(r.unitHours), Signed(r.gpd))
+            .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
+    end
+    d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
     local crafts = b and b.crafts or 1
     local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
     for _, line in ipairs(e.lines or {}) do
