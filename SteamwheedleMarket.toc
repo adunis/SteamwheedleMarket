@@ -38,6 +38,7 @@ Market\LivePrices.lua
 Market\Prices.lua
 Market\PriceHistory.lua
 Market\SalesRate.lua
+Market\SellTime.lua
 Market\Staples.lua
 Market\Alerts.lua
 Market\OtherAddons.lua

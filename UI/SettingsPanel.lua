@@ -172,7 +172,7 @@ local function Build(pages)
         ns.Tr("Done by itself when AuctionMaster is installed, so the buttons don't cover its panel."))
     Check("full", ns.Tr("Show the sell panel beside the auction house"), function() return S().sellPanel ~= false end, function(v) S().sellPanel = v end,
         ns.Tr("Your bags with what to do with each item, the price to post at and what you'd keep. Click an item to put it in the game's sell panel."))
-    Check("full", ns.Tr("Play a sound when a scan finishes"), function() return S().scanSound ~= false end, function(v) S().scanSound = v end,
+    Check("full", ns.Tr("Play a sound when a scan finishes"), function() return S().scanSound == true end, function(v) S().scanSound = v end,
         ns.Tr("A coin clink once a full scan is saved, so you can do something else while it runs."))
     Check("full", "Play a sound when a price alert matches", function() return S().alertSound ~= false end, function(v) S().alertSound = v end,
         ns.Tr("Price alerts (Alt-click an item in the Market tab) always print a chat line; this adds a sound."))

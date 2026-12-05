@@ -166,7 +166,91 @@ function SR.LooksIncomplete(market)
     return total < prev.total * MIN_COMPLETE
 end
 
--- called when the scan is done: compare with the previous scan of this house, then keep this one
+---------------------------------------------------------------------------
+-- LOCAL MODIFICATION (2026-12-05): reposts and the time of day
+--   WoW Forever's auction house sells the newest listing at a price first, so sellers cancel and
+--   repost at the same price all the time. A scan that catches a stack between its cancel and its
+--   repost made it look sold. So a comparison's sales now wait for the next scan (db.salesPending):
+--   whatever comes back there at the same seller and price was a repost, not a sale, and is taken
+--   off before the sales are kept. (A real sale followed by a fresh stack at the same price is
+--   then missed: better too low than inflated.)
+--   And sales are counted per hour of the day: scans made only at busy hours were stretched to the
+--   whole day. db.salesHourly[market][hour] = { h = hours compared, u = units sold } gives how busy
+--   each hour usually is, and each comparison's hours are weighed by it (Weight) before they're
+--   kept, so an hour at twice the usual pace counts as two.
+---------------------------------------------------------------------------
+local function Profile(market)
+    ns.db.salesHourly = ns.db.salesHourly or {}
+    local p = ns.db.salesHourly[market]
+    if not p then p = {}; ns.db.salesHourly[market] = p end
+    return p
+end
+
+local function NoteHour(market, t, hours, units)
+    local p = Profile(market)
+    local hod = tonumber(date("%H", t)) or 0
+    local b = p[hod] or { h = 0, u = 0 }
+    p[hod] = b
+    b.h, b.u = b.h + hours, b.u + units
+    -- keep it recent: halve an hour's totals once it has a lot
+    if b.h > 200 then b.h, b.u = b.h / 2, b.u / 2 end
+end
+
+-- how busy this hour of the day is against an average hour (1 = average)
+function SR.Weight(market, t)
+    local p = ns.db.salesHourly and ns.db.salesHourly[market]
+    if not p then return 1 end
+    local sum, n, total = 0, 0, 0
+    for hod = 0, 23 do
+        local b = p[hod]
+        if b and b.h >= 1 then sum, n = sum + b.u / b.h, n + 1 end
+        if b then total = total + b.h end
+    end
+    if n < 6 or total < 12 or sum <= 0 then return 1 end
+    local b = p[tonumber(date("%H", t)) or 0]
+    if not (b and b.h >= 1) then return 1 end
+    local w = (b.u / b.h) / (sum / n)
+    return math.max(0.3, math.min(3, w))
+end
+
+-- the previous comparison's sales, now that this scan shows what came back
+local function Settle(market, prev, now)
+    ns.db.salesPending = ns.db.salesPending or {}
+    local pend = ns.db.salesPending[market]
+    if not pend then return 0 end
+    ns.db.salesPending[market] = nil
+    -- only when this scan follows straight on from the one the sales were seen in
+    local canCheck = collecting and prev and prev.t == pend.scanT and now - prev.t <= MAX_GAP
+    local mid = pend.t - pend.hours * 1800
+    local settled, total = {}, 0
+    for itemID, sold in pairs(pend.sold or {}) do
+        local gone = pend.gone and pend.gone[itemID]
+        if canCheck and gone and sold > 0 then
+            local before = Decode(prev.items[itemID])
+            local after = collecting[itemID] or {}
+            local back = 0
+            for key, g in pairs(gone) do
+                local was = before[key] and before[key][1] or 0
+                local nowAmount = after[key] and after[key][1] or 0
+                if nowAmount > was then back = back + math.min(g, nowAmount - was) end
+            end
+            sold = math.max(0, sold - back)
+        end
+        settled[itemID] = sold
+        total = total + sold
+    end
+    NoteHour(market, mid, pend.hours, total)
+    local hours = pend.hours * SR.Weight(market, mid)
+    local n = 0
+    for itemID, sold in pairs(settled) do
+        AddSale(market, itemID, pend.t, hours, sold)
+        n = n + 1
+    end
+    return n
+end
+
+-- called when the scan is done: settle the last comparison, compare with the previous scan of
+-- this house (kept as pending until the next scan), then keep this one
 function SR.Finish(market)
     if not collecting then return end
     local now = time()
@@ -179,9 +263,11 @@ function SR.Finish(market)
         collecting = nil
         return 0, "incomplete"
     end
+    compared = Settle(market, prev, now)
     if prev and prev.t and now - prev.t > 300 and now - prev.t <= MAX_GAP then
         local gap = now - prev.t
         local hours = gap / 3600
+        local pend = { t = now, scanT = now, hours = hours, sold = {}, gone = {} }
         for itemID, text in pairs(prev.items) do
             local before = Decode(text)
             local after = collecting[itemID] or {}
@@ -196,6 +282,7 @@ function SR.Finish(market)
             for _, g in pairs(before) do beforeTotal = beforeTotal + g[1] end
             -- per seller: what went down at each price, and the seller's total before and after
             local sellers = {}
+            local goneKeys
             local function S(owner) local s = sellers[owner]; if not s then s = { gone = 0, before = 0, after = 0 }; sellers[owner] = s end; return s end
             for key, g in pairs(before) do
                 local s = S(key:match("^(.*):%d+$") or "?")
@@ -206,7 +293,11 @@ function SR.Finish(market)
                 local cheapEnough = not newMin or unit <= newMin
                 if not couldExpire and cheapEnough then
                     local nowAmount = after[key] and after[key][1] or 0
-                    if nowAmount < g[1] then s.gone = s.gone + (g[1] - nowAmount) end
+                    if nowAmount < g[1] then
+                        s.gone = s.gone + (g[1] - nowAmount)
+                        goneKeys = goneKeys or {}
+                        goneKeys[key] = g[1] - nowAmount
+                    end
                 end
             end
             for key, g in pairs(after) do
@@ -222,10 +313,12 @@ function SR.Finish(market)
             end
             local missingData = beforeTotal >= DEEP and afterTotal < beforeTotal * 0.5
             if not missingData then
-                AddSale(market, itemID, now, hours, sold)
-                compared = compared + 1
+                pend.sold[itemID] = sold
+                if sold > 0 then pend.gone[itemID] = goneKeys end
             end
         end
+        ns.db.salesPending = ns.db.salesPending or {}
+        ns.db.salesPending[market] = pend
     end
     local items = {}
     for itemID, groups in pairs(collecting) do items[itemID] = Encode(groups) end

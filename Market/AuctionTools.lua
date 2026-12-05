@@ -28,7 +28,7 @@ local AT = {}
 ns.AuctionTools = AT
 
 local GREEN, RED, GRAY, GOLD = "|cff4cd137", "|cffff5b4b", "|cff8c8c8c", "|cffffd100"
-local POSTS_KEPT = 40
+local POSTS_KEPT = 200   -- LOCAL MODIFICATION (2026-12-05): was 40; Market/SellTime.lua pairs posts with sales
 
 local function S() return ns.db.settings end
 local function DB() return ns.db end

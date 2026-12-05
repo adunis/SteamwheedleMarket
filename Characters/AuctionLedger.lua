@@ -23,11 +23,15 @@ local function SubjectPattern(fmt)
     return "^" .. fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1"):gsub("%%%%s", "(.+)") .. "$"
 end
 
-local function Add(kind, item, qty, money, key)
+-- LOCAL MODIFICATION (2026-12-05): sent = when the letter was sent, i.e. when the auction sold
+-- or came back (auction mail stays 30 days, so it's worked out from the days it has left).
+-- Market/SellTime.lua uses it to time your own sales.
+local MAIL_DAYS = 30
+local function Add(kind, item, qty, money, key, sent)
     local led = ns.db.ledger
     if led.seen[key] then return false end
     led.seen[key] = time()
-    led.entries[#led.entries + 1] = { t = time(), kind = kind, item = item, qty = qty or 1, money = money or 0, char = UnitName("player") }
+    led.entries[#led.entries + 1] = { t = time(), kind = kind, item = item, qty = qty or 1, money = money or 0, char = UnitName("player"), sent = sent }
     while #led.entries > MAX_ENTRIES do table.remove(led.entries, 1) end
     return true
 end
@@ -42,20 +46,21 @@ local function ReadMail()
         if subject and daysLeft then
             local expiresHour = math.floor((time() + daysLeft * 86400) / 3600)
             local key = (subject or "") .. "|" .. (money or 0) .. "|" .. expiresHour
+            local sent = math.min(time(), math.floor(time() + (daysLeft - MAIL_DAYS) * 86400 + 0.5))
             local invoiceType, itemName, _, bid, _, _, consignment, _, _, _, count
             if type(GetInboxInvoiceInfo) == "function" then
                 invoiceType, itemName, _, bid, _, _, consignment, _, _, _, count = GetInboxInvoiceInfo(i)
             end
             if invoiceType == "seller" and itemName then
-                if Add("sold", itemName, count, (bid or 0) - (consignment or 0), key) then added = added + 1 end
+                if Add("sold", itemName, count, (bid or 0) - (consignment or 0), key, sent) then added = added + 1 end
             elseif invoiceType == "buyer" and itemName then
-                if Add("bought", itemName, count, bid or 0, key) then added = added + 1 end
+                if Add("bought", itemName, count, bid or 0, key, sent) then added = added + 1 end
             else
                 local item = (expired and subject:match(expired)) or (removed and subject:match(removed))
                 if item then
                     local qty = tonumber(item:match("%((%d+)%)$")) or 1
                     item = item:gsub("%s*%(%d+%)$", "")
-                    if Add("expired", item, qty, 0, key) then added = added + 1 end
+                    if Add("expired", item, qty, 0, key, sent) then added = added + 1 end
                 end
             end
         end

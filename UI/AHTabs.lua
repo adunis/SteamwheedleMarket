@@ -307,15 +307,21 @@ end
 --           crafting, posting and the auction house never turn over instantly)
 --     roi   return a day: that profit against the gold the batch costs, per day. With little
 --           gold this is what grows it fastest, because the profit goes straight back in.
---     unitHours  how long it takes, on average, for one to sell (24 hours / sold a day)
+--     unitHours  how long it takes, on average, for one to sell: from your own auctions when you've
+--           sold it (Market/SellTime.lua), else 24 hours / sold a day from the scans
 ---------------------------------------------------------------------------
 local MIN_DAYS = 0.25
 local function Speed(r)
-    -- on average one sells every 24 / (sold a day) hours (the whole market's pace)
-    if r.perDay and r.perDay > 0 then r.unitHours = 24 / r.perDay end
+    -- your own auctions first: how long yours really took to sell, from posting to sale, reposts
+    -- included (Market/SellTime.lua); otherwise the scans' estimate, one every 24 / (sold a day)
+    -- hours (rougher: marked with ~)
+    local own = ns.SellTime and r.e.outputID and ns.SellTime.Stats(r.e.outputID)
+    if own then r.unitHours, r.own = own.hours, own
+    elseif r.perDay and r.perDay > 0 then r.unitHours = 24 / r.perDay end
     local b = r.batch
     if not (b and b.days and b.profit) then return end
-    local days = math.max(MIN_DAYS, b.days)
+    -- with your own times, the gold is tied up for about as long as one of yours takes to sell
+    local days = math.max(MIN_DAYS, own and own.hours / 24 or b.days)
     r.days, r.gpd = b.days, b.profit / days
     if (b.capital or 0) > 0 then r.roi = b.profit / b.capital / days end
 end
@@ -394,7 +400,7 @@ local function BuildCraft(page)
     list = W.ListView(page, {
         { key = "name", title = "Recipe", flex = true, justify = "LEFT", asc = true, sort = function(r) return r.e.name or "" end },
         { key = "profit", title = "Each", width = 56, sort = function(r) return r.e.profitBuy end, tip = "Profit from one craft, buying the materials here today, after the auction house cut." },
-        { key = "day", title = "1 sells in", width = 52, sort = function(r) return r.unitHours and -r.unitHours end, tip = "On average, how long it takes for one to sell on this auction house (from how many sold between your scans). Hover a recipe for how many sell a day." },
+        { key = "day", title = "1 sells in", width = 56, sort = function(r) return r.unitHours and -r.unitHours end, tip = "On average, how long one takes to sell. With a check mark: how long yours really took, from posting to sale (reposts included), from your auction mail. With ~: a rough estimate from comparing scans, until you've sold a few yourself." },
         { key = "batch", title = "Batch", width = 60, sort = function(r) return r.batch and r.batch.profit end, tip = "Profit from crafting a batch now and selling it over about two days." },
         { key = "gpd", title = "Gold/day", width = 62, sort = function(r) return r.gpd end, tip = "The batch's profit for each day it takes to sell. Fast sellers rank high: their gold comes back sooner, to craft again." },
         { key = "roi", title = "Back/day", width = 54, sort = function(r) return r.roi end, tip = "Profit back on the gold you put in, for each day it takes to sell. With little gold this grows it fastest: the profit goes straight back into the next batch." },
@@ -413,7 +419,11 @@ local function BuildCraft(page)
             end
             row.cols.name:SetText((r.e.name or "?") .. cdText)
             row.cols.profit:SetText(Signed(r.e.profitBuy))
-            row.cols.day:SetText(r.unitHours and ((r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) .. Hours(r.unitHours) .. "|r") or GRAY .. "?|r")
+            if r.own then
+                row.cols.day:SetText("|TInterface\\RaidFrame\\ReadyCheck-Ready:10:10|t" .. (r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) .. Hours(r.unitHours) .. "|r")
+            else
+                row.cols.day:SetText(r.unitHours and (GRAY .. "~" .. Hours(r.unitHours) .. "|r") or GRAY .. "?|r")
+            end
             row.cols.batch:SetText(r.batch and Signed(r.batch.profit) or GRAY .. "-|r")
             row.cols.gpd:SetText(r.gpd and Signed(r.gpd) or GRAY .. "-|r")
             row.cols.roi:SetText(r.roi and ((r.roi >= 0.5 and GREEN or (r.roi >= 0.15 and "|cffffffff" or GRAY)) .. Pct(r.roi) .. "|r") or GRAY .. "-|r")
@@ -430,7 +440,13 @@ local function BuildCraft(page)
             if r.e.sale then GameTooltip:AddDoubleLine(ns.Tr("Sells for (after the cut)"), Money(r.e.sale), 1, 0.82, 0, 1, 1, 1) end
             if r.perDay then GameTooltip:AddDoubleLine(ns.Tr("Sells a day"), r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay), 1, 0.82, 0, 1, 1, 1) end
             if r.batch then GameTooltip:AddDoubleLine(ns.Tr("Batch now"), string.format("%d: %s", r.batch.crafts, Signed(r.batch.profit)), 1, 0.82, 0, 1, 1, 1) end
-            if r.unitHours then GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1) end
+            if r.own then
+                GameTooltip:AddDoubleLine(ns.Tr("Yours sell in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
+                GameTooltip:AddLine(string.format(ns.Tr("from your own auctions: %d sold in %d sales, posting to sale"), r.own.units, r.own.sales), 0.6, 0.6, 0.6)
+            elseif r.unitHours then
+                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), "~" .. Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
+                GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
+            end
             if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
             if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
             if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
@@ -643,7 +659,7 @@ function T.ShowCraft(r)
     -- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
     local speed = ""
     if r.gpd then
-        speed = "\n" .. string.format(ns.Tr("One sells in about %s. Gold back: %s a day"), Hours(r.unitHours), Signed(r.gpd))
+        speed = "\n" .. string.format(r.own and ns.Tr("Yours sell in about %s. Gold back: %s a day") or ns.Tr("One sells in about ~%s (rough). Gold back: %s a day"), Hours(r.unitHours), Signed(r.gpd))
             .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
     end
     d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))

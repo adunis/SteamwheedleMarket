@@ -100,7 +100,8 @@ local function Finish(itemsByID, rows, skipped, variants)
     ns.Print(string.format(ns.Tr("Scan done: %s — %d listings, %d items in %.1fs%s."),
         scanHouse, rows, count, GetTime() - scanStarted,
         skipped > 0 and (", " .. skipped .. ns.Tr(" rows skipped")) or ""))
-    if ns.db.settings.scanSound ~= false then        -- a coin clink when it's done (Settings > Selling)
+    -- LOCAL MODIFICATION (2026-12-05): no coin clink unless it's switched on in Settings > Selling
+    if ns.db.settings.scanSound == true then
         pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 120)
     end
     -- scans others shared come in now, with yours, so everything is worked out once
