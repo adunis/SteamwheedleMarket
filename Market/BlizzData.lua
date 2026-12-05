@@ -241,9 +241,10 @@ function B.Status()
     print("  |cffffff00/swm blizz <alliance|horde|neutral> <house>|r " .. ns.Tr("sets one by hand; |cffffff00/swm blizz auto|r finds them again"))
 end
 
--- /swm blizz [faction house | auto | detect]
+-- /swm blizz [faction house | auto | detect | gaps]
 function B.Command(arg)
     arg = (arg or ""):lower()
+    if arg == "gaps" then B.ListGaps(); return end
     local f, id = arg:match("^(%a+)%s+(%d+)$")
     if f then
         local faction = ({ alliance = "Alliance", horde = "Horde", neutral = "Neutral", blackwater = "Neutral" })[f]
@@ -262,6 +263,130 @@ function B.Command(arg)
         B.Status()
     end
 end
+
+
+---------------------------------------------------------------------------
+-- When to buy: the hour of the day (yours) an item is usually cheapest, and dearest
+--   B.BuyTime(itemID, market) -> { cheap = hour, below = %, dear = hour, above = % } or nil
+-- The usual price: median of the daily average lowest price over the last 14 days
+--   B.Usual(itemID, market) -> price, days
+---------------------------------------------------------------------------
+function B.BuyTime(itemID, market)
+    local house, id = HouseFor(market)
+    if not house then return nil end
+    local v = Field(house, id, "bt", itemID)
+    if not (v and v[4]) then return nil end
+    local off = UtcOffset()
+    return { cheap = (v[1] + off) % 24, below = v[2], dear = (v[3] + off) % 24, above = v[4] }
+end
+
+function B.Usual(itemID, market)
+    local house, id = HouseFor(market)
+    if not house then return nil end
+    local v = Field(house, id, "u", itemID)
+    if not (v and v[1]) then return nil end
+    return v[1], v[2] or 0
+end
+
+-- "cheapest around 04:00 (12% under), dearest around 20:00 (10% over)"
+function B.BuyTimeText(itemID, market)
+    local b = B.BuyTime(itemID, market)
+    if not b then return nil end
+    local text = string.format(ns.Tr("cheapest around %02d:00 (%d%% under)"), b.cheap, b.below)
+    if b.above >= 4 then text = text .. string.format(ns.Tr(", dearest around %02d:00 (%d%% over)"), b.dear, b.above) end
+    return text
+end
+
+---------------------------------------------------------------------------
+-- Gaps in the market: items that sell steadily but are short right now, so whoever posts first
+-- sells (and can ask more). From the last snapshot and the last week of sales:
+--   short   what's listed would last under half a day at the usual pace (or nothing is listed)
+--   dear    the lowest price is 25%+ over its usual price
+-- Only items selling 3+ a day, with at least "medium" reliability.
+--   B.Gap(itemID, market) -> gap or nil;  B.Gaps(market) -> list, best first
+--   gap = { item, perDay, listed, days (of stock), now, usual, ratio, short, dear }
+---------------------------------------------------------------------------
+function B.Gap(itemID, market)
+    local house, id = HouseFor(market)
+    if not house then return nil end
+    local units, hours, days = B.Sales(itemID, market)
+    if not (units and hours and hours >= 24 and units >= 5) then return nil end
+    local perDay = units / hours * 24
+    if perDay < 3 then return nil end
+    local rec = B.Price(itemID, market)
+    local listed = rec and rec[3] or 0
+    local stockDays = listed / perDay
+    local now = rec and rec[1]
+    local usual = B.Usual(itemID, market)
+    local ratio = (now and usual and usual > 0) and now / usual or nil
+    local short = stockDays < 0.5
+    local dear = ratio and ratio >= 1.25 or false
+    if not (short or dear) then return nil end
+    return { item = itemID, perDay = perDay, listed = listed, days = stockDays, now = now, usual = usual, ratio = ratio, short = short, dear = dear }
+end
+
+function B.Gaps(market)
+    local house, id = HouseFor(market)
+    if not (house and house.s) then return {} end
+    local out = {}
+    for itemID in pairs(house.s) do
+        local g = B.Gap(itemID, market)
+        if g then
+            -- best first: a lot sold a day, little listed, a high price against the usual
+            g.score = g.perDay / math.max(1, g.listed) * (g.ratio and math.max(1, g.ratio) or 1)
+            out[#out + 1] = g
+        end
+    end
+    table.sort(out, function(a, b) return a.score > b.score end)
+    return out
+end
+
+function B.GapText(g)
+    if not g then return nil end
+    local parts = {}
+    if g.short then
+        parts[#parts + 1] = g.listed == 0 and ns.Tr("none listed") or string.format(ns.Tr("only %d listed (%s of stock)"), g.listed,
+            g.days * 24 < 1 and "<1h" or string.format("%dh", math.floor(g.days * 24 + 0.5)))
+    end
+    if g.dear and g.ratio then parts[#parts + 1] = string.format(ns.Tr("%d%% over its usual price"), math.floor((g.ratio - 1) * 100 + 0.5)) end
+    return string.format(ns.Tr("Gap: sells %s a day, %s"), g.perDay >= 10 and tostring(math.floor(g.perDay + 0.5)) or string.format("%.1f", g.perDay), table.concat(parts, ", "))
+end
+
+-- /swm gaps: the 15 best gaps at the auction house you're at (or your faction's)
+function B.ListGaps()
+    local house = (ns.currentHouse) or (ns.DetectHouse and (ns.DetectHouse())) or "Horde"
+    local market = ns.MarketKey(house)
+    if not HouseFor(market) then ns.Print(ns.Tr("No Blizzard data matched to this auction house yet (/swm blizz).")); return end
+    local list = B.Gaps(market)
+    if #list == 0 then ns.Print(ns.Tr("No gaps right now (or not enough hourly data yet: it needs a day).")); return end
+    ns.Print(string.format(ns.Tr("Gaps at the %s auction house (Blizzard's last snapshot):"), ns.Tr(house)))
+    for i = 1, math.min(15, #list) do
+        local g = list[i]
+        local name = ns.ItemName(g.item) or ("item " .. g.item)
+        print(string.format("  %s  |cff8c8c8c%s|r%s", name, B.GapText(g), g.usual and ("  |cff8c8c8c" .. ns.Tr("usual ") .. ns.MoneyShort(g.usual) .. "|r") or ""))
+    end
+end
+
+-- item tooltips: when it's cheapest, its usual price, a gap (your faction's auction house)
+table.insert(ns.onLoad, function()
+    if not (TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall and Enum and Enum.TooltipDataType) then return end
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip, data)
+        if tooltip ~= GameTooltip or S().blizzTooltip == false then return end
+        local id = data and data.id
+        if not id or (issecretvalue and issecretvalue(id)) or not Data() then return end
+        ns.SafeCall("blizz tooltip", function()
+            local house = (ns.currentHouse) or (ns.DetectHouse and (ns.DetectHouse())) or nil
+            if not house then return end
+            local market = ns.MarketKey(house)
+            local bt = B.BuyTimeText(id, market)
+            local gap = B.GapText(B.Gap(id, market))
+            if not (bt or gap) then return end
+            if bt then tooltip:AddLine("|cff66bbff" .. ns.Tr("Blizzard data: ") .. bt .. "|r", 1, 1, 1, true) end
+            if gap then tooltip:AddLine("|cffff9933" .. gap .. "|r", 1, 1, 1, true) end
+            tooltip:Show()
+        end)
+    end)
+end)
 
 -- Prices: the newer of the GoldCraft Companion's and Blizzard's (Market/Prices.lua asks the Companion)
 local function Hook()

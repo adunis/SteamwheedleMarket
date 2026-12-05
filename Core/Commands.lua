@@ -16,6 +16,7 @@ local function Help()
     print("  |cffffff00/swm lang [auto | en | de | fr | es | pt | ru]|r — the addon's language (takes a /reload)")
     print("  |cffffff00/swm community on | off|r — share auction prices and sales estimates with other GoldCraftForever users (nothing else)")
     print("  |cffffff00/swm blizz|r — Blizzard's hourly auction data (from the companion): which auction houses are yours")
+    print("  |cffffff00/swm gaps|r — items that sell steadily but are short right now (from Blizzard's hourly data)")
     print("  |cffffff00/swm cd|r — cooldown timers for all your characters (transmutes, Mooncloth, Salt Shaker...)")
     print("  |cffffff00/swm plan|r — today's gold plan in chat (|cffffff00/swm plan new|r makes a fresh one)")
     print("  |cffffff00/swm target <gold>|r — gold-goal planner: how to reach that much gold on your account, and how long (/swm target off)")
@@ -209,6 +210,8 @@ SlashCmdList.GOLDCRAFTFOREVER = function(msg)
         ns.ExportWindow.Show((d == 7 or d == 14 or d == 30) and d or nil)
     elseif cmd == "mini" then
         ns.Mini.Toggle()
+    elseif cmd == "gaps" then
+        ns.BlizzData.ListGaps()
     elseif cmd == "blizz" or cmd == "blizzard" then
         -- LOCAL MODIFICATION (2026-12-05): Blizzard's hourly data from the companion (Market/BlizzData.lua)
         ns.BlizzData.Command(arg)

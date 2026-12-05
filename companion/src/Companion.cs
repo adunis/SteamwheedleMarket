@@ -159,6 +159,11 @@ namespace SteamwheedleCompanion
         public Dictionary<int, double[]> Hours = new Dictionary<int, double[]>();
         public double[] All = new double[48];
         public int FadeDay;
+        // prices: item -> [24 x sum of the lowest price at that hour of the day (UTC), 24 x how many],
+        // fading like Hours; and item -> day -> { sum of lowest prices, snapshots } for the usual price
+        public Dictionary<int, double[]> PriceHours = new Dictionary<int, double[]>();
+        public Dictionary<int, Dictionary<int, double[]>> Daily = new Dictionary<int, Dictionary<int, double[]>>();
+        public int PriceFadeDay;
         public bool Empty;
     }
 
@@ -319,10 +324,113 @@ namespace SteamwheedleCompanion
                 h.Name, h.Id, gap, total, sold.Count, reposts, cancels, expiring));
         }
 
+        // ---------- prices by hour of the day, and by day (for "when to buy" and "usual price")
+        void NotePrices(House h, Dictionary<long, Listing> cur, long curT)
+        {
+            int day = Day(curT);
+            int hod = (int)((curT % 86400) / 3600);
+            if (h.PriceFadeDay != day)
+            {
+                if (h.PriceFadeDay > 0)
+                {
+                    double f = Math.Pow(6.0 / 7.0, Math.Min(7, day - h.PriceFadeDay));
+                    foreach (var arr in h.PriceHours.Values) for (int i = 0; i < 48; i++) arr[i] *= f;
+                }
+                h.PriceFadeDay = day;
+                // the usual price looks back 14 days
+                foreach (var d in h.Daily.Values)
+                {
+                    var old = d.Keys.Where(k => k <= day - 14).ToList();
+                    foreach (var k in old) d.Remove(k);
+                }
+            }
+            var min = new Dictionary<int, long>();
+            foreach (var l in cur.Values)
+            {
+                long m;
+                if (!min.TryGetValue(l.Item, out m) || l.Unit < m) min[l.Item] = l.Unit;
+            }
+            foreach (var kv in min)
+            {
+                double[] ph;
+                if (!h.PriceHours.TryGetValue(kv.Key, out ph)) { ph = new double[48]; h.PriceHours[kv.Key] = ph; }
+                ph[hod] += kv.Value; ph[24 + hod] += 1;
+                Dictionary<int, double[]> days;
+                if (!h.Daily.TryGetValue(kv.Key, out days)) { days = new Dictionary<int, double[]>(); h.Daily[kv.Key] = days; }
+                double[] b;
+                if (!days.TryGetValue(day, out b)) { b = new double[2]; days[day] = b; }
+                b[0] += kv.Value; b[1] += 1;
+            }
+        }
+
+        // "cheapest hour:% under the average:dearest hour:% over" (UTC hours), or null when it doesn't vary
+        // enough or there isn't enough data (18+ hours of the day seen, 36+ snapshots)
+        static string BuyTime(double[] ph)
+        {
+            double n = 0; int hoursSeen = 0;
+            var avg = new double[24];
+            for (int i = 0; i < 24; i++)
+            {
+                n += ph[24 + i];
+                if (ph[24 + i] >= 0.8) { avg[i] = ph[i] / ph[24 + i]; hoursSeen++; } else avg[i] = -1;
+            }
+            if (hoursSeen < 18 || n < 36) return null;
+            double mean = 0; int k = 0;
+            for (int i = 0; i < 24; i++) if (avg[i] > 0) { mean += avg[i]; k++; }
+            mean /= k;
+            if (mean <= 0) return null;
+            int lo = -1, hi = -1;
+            for (int i = 0; i < 24; i++)
+            {
+                if (avg[i] <= 0) continue;
+                if (lo < 0 || avg[i] < avg[lo]) lo = i;
+                if (hi < 0 || avg[i] > avg[hi]) hi = i;
+            }
+            double below = (mean - avg[lo]) / mean, above = (avg[hi] - mean) / mean;
+            if (below < 0.04 && above < 0.04) return null;
+            return lo + ":" + Math.Round(below * 100) + ":" + hi + ":" + Math.Round(above * 100);
+        }
+
+        // "usual price:days": the median of the daily average lowest price, over the last 14 days (3+ days)
+        static string Usual(Dictionary<int, double[]> days)
+        {
+            var list = days.Values.Where(b => b[1] >= 4).Select(b => b[0] / b[1]).OrderBy(x => x).ToList();
+            if (list.Count < 3) return null;
+            double med = list.Count % 2 == 1 ? list[list.Count / 2] : (list[list.Count / 2 - 1] + list[list.Count / 2]) / 2;
+            return ((long)med) + ":" + list.Count;
+        }
+
+        // the houses Steamwheedle matched to yours (it saves them in its saved variables), or null
+        HashSet<int> MyHouses()
+        {
+            try
+            {
+                string wtf = System.IO.Path.GetFullPath(System.IO.Path.Combine(AddOns, "..", "..", "WTF", "Account"));
+                if (!Directory.Exists(wtf)) return null;
+                FileInfo newest = null;
+                foreach (var acc in Directory.GetDirectories(wtf))
+                {
+                    var f = new FileInfo(System.IO.Path.Combine(acc, "SavedVariables", "SteamwheedleMarket.lua"));
+                    if (f.Exists && (newest == null || f.LastWriteTimeUtc > newest.LastWriteTimeUtc)) newest = f;
+                }
+                if (newest == null) return null;
+                string text;
+                using (var fs = new FileStream(newest.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var rd = new StreamReader(fs)) text = rd.ReadToEnd();
+                var m = Regex.Match(text, "\\[\"blizzHouses\"\\]\\s*=\\s*\"([^\"]*)\"");
+                if (!m.Success) return null;
+                var set = new HashSet<int>();
+                foreach (Match x in Regex.Matches(m.Groups[1].Value, "=(\\d+)")) set.Add(int.Parse(x.Groups[1].Value));
+                return set.Count > 0 ? set : null;
+            }
+            catch { return null; }
+        }
+
         // ---------- state on disk (so a restart keeps going)
         string SnapFile(int id) { return System.IO.Path.Combine(State, "snapshot_" + id + ".txt"); }
         string StatsFile(int id) { return System.IO.Path.Combine(State, "sales_" + id + ".txt"); }
         string HoursFile(int id) { return System.IO.Path.Combine(State, "hours_" + id + ".txt"); }
+        string PricesFile(int id) { return System.IO.Path.Combine(State, "prices_" + id + ".txt"); }
 
         static string Nums(double[] a)
         {
@@ -356,6 +464,13 @@ namespace SteamwheedleCompanion
             hs.Append("A ").Append(Nums(h.All)).Append('\n');
             foreach (var kv in h.Hours) hs.Append(kv.Key).Append(' ').Append(Nums(kv.Value)).Append('\n');
             WriteAtomic(HoursFile(h.Id), hs.ToString());
+            var ps = new StringBuilder();
+            ps.Append("F ").Append(h.PriceFadeDay).Append('\n');
+            foreach (var kv in h.PriceHours) ps.Append("P ").Append(kv.Key).Append(' ').Append(Nums(kv.Value)).Append('\n');
+            foreach (var item in h.Daily)
+                foreach (var d in item.Value)
+                    ps.Append("D ").Append(item.Key).Append(' ').Append(d.Key).Append(' ').Append(d.Value[0].ToString("0", CultureInfo.InvariantCulture)).Append(' ').Append(d.Value[1].ToString("0", CultureInfo.InvariantCulture)).Append('\n');
+            WriteAtomic(PricesFile(h.Id), ps.ToString());
         }
 
         void LoadHouse(House h)
@@ -401,6 +516,22 @@ namespace SteamwheedleCompanion
                         if (f[0] == "F") h.FadeDay = int.Parse(f[1]);
                         else if (f[0] == "A") h.All = ParseNums(f, 1);
                         else if (f.Length >= 49) h.Hours[int.Parse(f[0])] = ParseNums(f, 1);
+                    }
+                }
+                if (File.Exists(PricesFile(h.Id)))
+                {
+                    foreach (var line in File.ReadLines(PricesFile(h.Id)))
+                    {
+                        var f = line.Split(SP);
+                        if (f[0] == "F") h.PriceFadeDay = int.Parse(f[1]);
+                        else if (f[0] == "P" && f.Length >= 50) h.PriceHours[int.Parse(f[1])] = ParseNums(f, 2);
+                        else if (f[0] == "D" && f.Length >= 5)
+                        {
+                            int item = int.Parse(f[1]);
+                            Dictionary<int, double[]> days;
+                            if (!h.Daily.TryGetValue(item, out days)) { days = new Dictionary<int, double[]>(); h.Daily[item] = days; }
+                            days[int.Parse(f[2])] = new double[] { double.Parse(f[3], CultureInfo.InvariantCulture), double.Parse(f[4], CultureInfo.InvariantCulture) };
+                        }
                     }
                 }
             }
@@ -476,6 +607,7 @@ namespace SteamwheedleCompanion
                 if (cur.Count < h.Now.Count * 0.6) { Log(h.Name + " " + h.Id + ": snapshot looks incomplete (" + cur.Count + " vs " + h.Now.Count + "), skipped"); return false; }
                 Compare(h, h.Now, cur, h.SnapT, curT);
             }
+            NotePrices(h, cur, curT);
             h.Now = cur;
             h.SnapT = curT;
             SaveHouse(h);
@@ -505,6 +637,7 @@ namespace SteamwheedleCompanion
             int today = Day(now);
             sb.Append("-- Written by the Steamwheedle Market Data companion. Don't edit: it's rewritten every hour.\n");
             sb.Append("SteamwheedleMarketData = { v = 1, made = ").Append(now).Append(", region = \"").Append(Set.Region).Append("\", ruleset = ").Append(Set.Ruleset).Append(", houses = {\n");
+            var mine = MyHouses();
             foreach (var h in Houses.Values.OrderBy(x => x.Id))
             {
                 if (h.Empty || h.SnapT == 0) continue;
@@ -559,6 +692,24 @@ namespace SteamwheedleCompanion
                 }
                 sb.Append("},\n");
                 // sales per hour of the day (UTC): the whole house, and items with enough sales
+                // when to buy, and the usual price: only for your houses once Steamwheedle has matched them
+                // (they'd make the file big for all twelve)
+                if (mine == null || mine.Contains(h.Id))
+                {
+                    sb.Append("bt = {");
+                    foreach (var kv in h.PriceHours)
+                    {
+                        string bt = BuyTime(kv.Value);
+                        if (bt != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(bt).Append("\",");
+                    }
+                    sb.Append("},\nu = {");
+                    foreach (var kv in h.Daily)
+                    {
+                        string u = Usual(kv.Value);
+                        if (u != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(u).Append("\",");
+                    }
+                    sb.Append("},\n");
+                }
                 sb.Append("hp = \"").Append(Rates(h.All)).Append("\",\nhi = {");
                 foreach (var kv in h.Hours)
                 {

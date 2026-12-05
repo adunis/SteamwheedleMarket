@@ -323,6 +323,7 @@ local function Speed(r)
     if market and ns.BlizzData then
         if r.rate and r.rate.blizz then r.trust, r.trustWhy = ns.BlizzData.Reliability(r.e.outputID, market) end
         r.bestText = ns.BlizzData.BestText(r.e.outputID, market)
+        r.gap = ns.BlizzData.Gap(r.e.outputID, market)
     end
     local b = r.batch
     if not (b and b.days and b.profit) then return end
@@ -357,6 +358,8 @@ local function CraftRows()
                 Speed(r)
                 local ok = not ((f.minPerDay or 0) > 0 and (r.perDay or 0) < f.minPerDay)
                 if f.chances and not (r.market == "under" or r.market == "rare") then ok = false end
+                -- LOCAL MODIFICATION (2026-12-05): only gaps in the market (Blizzard's hourly data)
+                if ok and f.gaps and not r.gap then ok = false end
                 if ok then rows[#rows + 1] = r end
             end
         end
@@ -383,6 +386,8 @@ local function BuildCraft(page)
     Check("Making a profit", "profitable", "Only recipes that make money when you buy the materials here today.", 4, -22)
     Check("Only this character", "onlyMe", "Only recipes this character knows (otherwise any of your characters).", 150, -22)
     Check("Only chances", "chances", "Only undersupplied items (they sell faster than they're listed) and rare ones (hard to make, few around): room to sell, or to raise the price.", 470, -22)
+    -- LOCAL MODIFICATION (2026-12-05): gaps in the market, from Blizzard's hourly data (Market/BlizzData.lua)
+    Check("Only gaps", "gaps", "Only items that sell steadily (3+ a day) but are short right now in Blizzard's last snapshot: what's listed would last under half a day, or the price is 25%+ over usual. Whoever posts first sells.", 580, -22)
     local prof = W.Button(page, 130, "", function(self)
         local profs, seen = {}, {}
         for _, rec in pairs(ns.AllRecipes()) do if rec.p and not seen[rec.p] then seen[rec.p] = true; profs[#profs + 1] = rec.p end end
@@ -424,7 +429,7 @@ local function BuildCraft(page)
                 if ready and ready > 0 then cdText = GRAY .. "  " .. string.format(ns.Tr("(cooldown, %d ready)"), ready) .. "|r"
                 else cdText = RED .. "  " .. ns.Tr("(on cooldown)") .. "|r" end
             end
-            row.cols.name:SetText((r.e.name or "?") .. cdText)
+            row.cols.name:SetText((r.e.name or "?") .. cdText .. (r.gap and ("  |cffff9933" .. ns.Tr("gap") .. "|r") or ""))
             row.cols.profit:SetText(Signed(r.e.profitBuy))
             if r.own then
                 row.cols.day:SetText("|TInterface\\RaidFrame\\ReadyCheck-Ready:10:10|t" .. (r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) .. Hours(r.unitHours) .. "|r")
@@ -463,6 +468,7 @@ local function BuildCraft(page)
                 GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
             end
             if r.bestText then GameTooltip:AddLine(r.bestText, 0.4, 0.75, 1, true) end
+            if r.gap then GameTooltip:AddLine(ns.BlizzData.GapText(r.gap), 1, 0.6, 0.2, true) end
             if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
             if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
             if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
@@ -683,6 +689,7 @@ function T.ShowCraft(r)
             .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
     end
     if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
+    if r.gap then speed = speed .. "\n|cffff9933" .. ns.BlizzData.GapText(r.gap) .. "|r" end
     d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
     local crafts = b and b.crafts or 1
     local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
@@ -693,6 +700,11 @@ function T.ShowCraft(r)
         lines[#lines + 1] = string.format("%dx %s  %s %s%s", line.qty * crafts, ns.ItemName(m.itemID) or "?",
             m.buyUnit and Money(m.buyUnit) or GRAY .. "?|r", GRAY .. from .. "|r",
             max and (GRAY .. "  " .. ns.Tr("max ") .. "|r" .. Money(max)) or "")
+        -- LOCAL MODIFICATION (2026-12-05): when it's usually cheapest (Blizzard's hourly data)
+        if ns.BlizzData and m.buyFrom and m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" then
+            local bt = ns.BlizzData.BuyTimeText(m.itemID, ns.MarketKey(m.buyFrom))
+            if bt then lines[#lines + 1] = "    |cff66bbff" .. bt .. "|r" end
+        end
     end
     lines[#lines + 1] = ""
     lines[#lines + 1] = string.format(ns.Tr("Sells for %s (%s), profit %s each."), e.sale and Money(e.sale) or "?", ns.Tr(e.sellAt or "?"), Signed(e.profitBuy or 0))
