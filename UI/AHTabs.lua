@@ -307,16 +307,17 @@ end
 --           crafting, posting and the auction house never turn over instantly)
 --     roi   return a day: that profit against the gold the batch costs, per day. With little
 --           gold this is what grows it fastest, because the profit goes straight back in.
---     each  how long one unit takes to sell, on average, at your share of the market
+--     unitHours  how long it takes, on average, for one to sell (24 hours / sold a day)
 ---------------------------------------------------------------------------
 local MIN_DAYS = 0.25
 local function Speed(r)
+    -- on average one sells every 24 / (sold a day) hours (the whole market's pace)
+    if r.perDay and r.perDay > 0 then r.unitHours = 24 / r.perDay end
     local b = r.batch
     if not (b and b.days and b.profit) then return end
     local days = math.max(MIN_DAYS, b.days)
     r.days, r.gpd = b.days, b.profit / days
     if (b.capital or 0) > 0 then r.roi = b.profit / b.capital / days end
-    if b.perDay and b.perDay > 0 then r.unitHours = 24 / (b.perDay * 0.75) end
 end
 local function Hours(h)
     if not h then return "?" end
@@ -393,7 +394,7 @@ local function BuildCraft(page)
     list = W.ListView(page, {
         { key = "name", title = "Recipe", flex = true, justify = "LEFT", asc = true, sort = function(r) return r.e.name or "" end },
         { key = "profit", title = "Each", width = 56, sort = function(r) return r.e.profitBuy end, tip = "Profit from one craft, buying the materials here today, after the auction house cut." },
-        { key = "day", title = "/day", width = 34, sort = function(r) return r.perDay end, tip = "How many of the product sell a day." },
+        { key = "day", title = "1 sells in", width = 52, sort = function(r) return r.unitHours and -r.unitHours end, tip = "On average, how long it takes for one to sell on this auction house (from how many sold between your scans). Hover a recipe for how many sell a day." },
         { key = "batch", title = "Batch", width = 60, sort = function(r) return r.batch and r.batch.profit end, tip = "Profit from crafting a batch now and selling it over about two days." },
         { key = "gpd", title = "Gold/day", width = 62, sort = function(r) return r.gpd end, tip = "The batch's profit for each day it takes to sell. Fast sellers rank high: their gold comes back sooner, to craft again." },
         { key = "roi", title = "Back/day", width = 54, sort = function(r) return r.roi end, tip = "Profit back on the gold you put in, for each day it takes to sell. With little gold this grows it fastest: the profit goes straight back into the next batch." },
@@ -412,7 +413,7 @@ local function BuildCraft(page)
             end
             row.cols.name:SetText((r.e.name or "?") .. cdText)
             row.cols.profit:SetText(Signed(r.e.profitBuy))
-            row.cols.day:SetText(r.perDay and (r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay)) or GRAY .. "?|r")
+            row.cols.day:SetText(r.unitHours and ((r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) .. Hours(r.unitHours) .. "|r") or GRAY .. "?|r")
             row.cols.batch:SetText(r.batch and Signed(r.batch.profit) or GRAY .. "-|r")
             row.cols.gpd:SetText(r.gpd and Signed(r.gpd) or GRAY .. "-|r")
             row.cols.roi:SetText(r.roi and ((r.roi >= 0.5 and GREEN or (r.roi >= 0.15 and "|cffffffff" or GRAY)) .. Pct(r.roi) .. "|r") or GRAY .. "-|r")
