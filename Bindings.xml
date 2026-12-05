@@ -1,0 +1,14 @@
+<Bindings>
+	<Binding name="GOLDCRAFTFOREVER_TOGGLE" header="GOLDCRAFTFOREVER" category="ADDONS">
+		GoldCraftForever_ToggleWindow()
+	</Binding>
+	<Binding name="GOLDCRAFTFOREVER_MINI" category="ADDONS">
+		GoldCraftForever_ToggleMini()
+	</Binding>
+	<Binding name="GOLDCRAFTFOREVER_LOCK" category="ADDONS">
+		GoldCraftForever_ToggleLock()
+	</Binding>
+	<Binding name="GOLDCRAFTFOREVER_EXPORT" category="ADDONS">
+		GoldCraftForever_Export()
+	</Binding>
+</Bindings>

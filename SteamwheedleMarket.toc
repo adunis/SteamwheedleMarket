@@ -1,0 +1,161 @@
+## Interface: 16001
+## OptionalDeps: GoldCraftForever_Data, Baganator, BagSmith, Bagnon, Auctionator, TradeSkillMaster, LibDataBroker-1.1, LibDBIcon-1.0
+## Title: Steamwheedle Market
+## Notes: What actually sells on WoW Forever, at all three auction houses, and a daily plan of what to buy, craft and post. Crafting profit, sales rates, tracker, Trade chat deals and a sales ledger.
+## Notes-deDE: Was sich auf WoW Forever wirklich verkauft, in allen drei Auktionshäusern, und ein Tagesplan: was kaufen, herstellen und einstellen.
+## Notes-frFR: Ce qui se vend vraiment sur WoW Forever, dans les trois hôtels des ventes, et un plan du jour : quoi acheter, fabriquer et vendre.
+## Notes-esES: Lo que de verdad se vende en WoW Forever, en las tres casas de subastas, y un plan diario de qué comprar, fabricar y publicar.
+## Notes-ptBR: O que realmente vende no WoW Forever, nas três casas de leilões, e um plano diário do que comprar, fabricar e anunciar.
+## Notes-ruRU: Что действительно продаётся в WoW Forever на всех трёх аукционах, и план на день: что купить, создать и выставить.
+## Author: zlee
+## Version: 0.29.0
+## IconTexture: Interface\AddOns\SteamwheedleMarket\Media\icon
+## X-Curse-Project-ID: 1808068
+## X-Website: https://spawnframe.dev/goldcraft/
+## SavedVariables: GoldCraftForeverDB
+## AddonCompartmentFunc: GoldCraftForever_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: GoldCraftForever_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: GoldCraftForever_OnAddonCompartmentLeave
+
+# Core: saved data, events, formatting, version history
+Core\Core.lua
+Core\Locale.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Core\Errors.lua
+Core\Work.lua
+Core\ServerTime.lua
+Core\ItemsAndFormat.lua
+Core\Changelog.lua
+
+# Market: auction houses, prices, history, deposits, vendors
+Market\AuctionHouseDetect.lua
+Market\CompanionData.lua
+Market\LivePrices.lua
+Market\Prices.lua
+Market\PriceHistory.lua
+Market\SalesRate.lua
+Market\Staples.lua
+Market\Alerts.lua
+Market\OtherAddons.lua
+Market\Deposits.lua
+Market\VendorPrices.lua
+Market\AuctionScanner.lua
+Market\YourAuctions.lua
+Market\PublicAPI.lua
+Market\Bargains.lua
+Market\SpendWatch.lua
+
+# Crafting: recipe data, profit math, sources, queue, shopping, leveling, cooldowns, budget plan
+Data\RecipeData.lua
+Crafting\Recipes.lua
+Crafting\Profit.lua
+Crafting\MaterialUses.lua
+Crafting\RecipeSources.lua
+Crafting\CraftQueue.lua
+Crafting\ShoppingList.lua
+Crafting\LevelingRoute.lua
+Crafting\Cooldowns.lua
+Crafting\BudgetPlanner.lua
+Crafting\GatherOrBuy.lua
+Crafting\OwnedStock.lua
+Crafting\GoldPerHour.lua
+Crafting\ProfessionCard.lua
+# LOCAL MODIFICATION: CraftProfit's features (profit tags in the profession and trainer windows, reagent prices, /cf)
+Crafting\ProfessionTags.lua
+Crafting\ProfessionSize.lua
+# LOCAL MODIFICATION: camp features (Fermenter...) and planned crafting sessions
+Crafting\CampFeatures.lua
+# LOCAL MODIFICATION: Auctionator's features (undercut rules, posting and price history, shopping lists)
+Market\AuctionTools.lua
+# LOCAL MODIFICATION: Waylaid Crates and Craftsman's Writs (own code, replaces Wayfavor)
+Data\WritOrders.lua
+Data\WritPathData.lua
+Market\Favor.lua
+Market\WritInvest.lua
+
+# Characters: bags and banks, loot sources, ledger (auction + vendor), gold, play time, gathering rates, item locks, money-making time
+Characters\Inventory.lua
+Characters\LootSources.lua
+Characters\AuctionLedger.lua
+Characters\VendorLedger.lua
+Characters\GoldFlow.lua
+Characters\PlayTime.lua
+Characters\GatheringRates.lua
+Characters\ItemLocks.lua
+Characters\CostBasis.lua
+Characters\Worth.lua
+Characters\ItemRules.lua
+Characters\WorkTime.lua
+
+# Disenchanting (odds table from Disenchantry, MIT: see NOTICE)
+Disenchant\Disenchant.lua
+
+# Sharing with friends
+Sharing\Serializer.lua
+Sharing\FriendSync.lua
+
+# Reports: the numbers behind the Home tab, mini mode and the AI export
+Reports\Insights.lua
+Reports\Opportunities.lua
+Reports\Routes.lua
+Reports\ProfessionRank.lua
+Reports\Plan.lua
+Reports\GoalPlan.lua
+Reports\Actions.lua
+Reports\AIExport.lua
+Bags\BagData.lua
+
+# Interface
+UI\Skin.lua
+UI\Widgets.lua
+UI\Chart.lua
+UI\Tooltip.lua
+UI\TrainerTooltip.lua
+UI\MainWindow.lua
+UI\Inbox.lua
+UI\BagWindow.lua
+UI\BagBadges.lua
+UI\RecipeDetail.lua
+UI\ExportWindow.lua
+UI\CopyWindow.lua
+UI\AlertDialog.lua
+UI\Tabs\HomeTab.lua
+UI\Tabs\ProfessionsTab.lua
+UI\Tabs\RecipesTab.lua
+UI\Tabs\BudgetTab.lua
+UI\Tabs\MaterialsTab.lua
+UI\Tabs\MarketTab.lua
+UI\Tabs\ShoppingTab.lua
+UI\Tabs\LevelingTab.lua
+UI\Tabs\DisenchantTab.lua
+UI\Tabs\RoutesTab.lua
+UI\Tabs\LedgerTab.lua
+UI\Tabs\BagsTab.lua
+UI\Tabs\FriendsTab.lua
+UI\MiniWindow.lua
+UI\CooldownTimers.lua
+UI\Tracker.lua
+UI\AuctionsWindow.lua
+UI\SellPanel.lua
+UI\BargainsWindow.lua
+UI\ShoppingRun.lua
+UI\GoalWindow.lua
+# LOCAL MODIFICATION: GoldCraftForever's auction tools as tabs in the game's auction house window
+UI\AHTabs.lua
+Characters\SendToCrafter.lua
+Characters\MailOpener.lua
+Market\TradeChat.lua
+UI\MinimapButton.lua
+UI\SettingsPanel.lua
+UI\Support.lua
+UI\Tutorial.lua
+UI\WhatsNew.lua
+# LOCAL MODIFICATION: "Today's plan" window at login
+UI\LoginPlan.lua
+
+# Slash commands
+Core\Commands.lua

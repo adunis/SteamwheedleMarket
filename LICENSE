@@ -1,0 +1,39 @@
+GoldCraftForever
+Copyright (c) 2026 zlee. All rights reserved.
+
+This license covers GoldCraftForever: its code, data files, images and text, except the
+third-party material listed at the end, which keeps its own license.
+
+WHAT YOU MAY DO
+1. Download, install and use GoldCraftForever to play World of Warcraft.
+2. Change your own installed copy for your personal use.
+3. Send changes, fixes or ideas to the author (zlee) through CurseForge. If you do, you
+   give the author permission to use them in GoldCraftForever, including in future
+   versions, without payment.
+
+WHAT YOU MAY NOT DO without written permission from the author
+1. Re-upload, mirror or share GoldCraftForever, or a changed version of it, on CurseForge,
+   Wago, WoWInterface, GitHub or anywhere else. Point people to the official CurseForge
+   page instead.
+2. Publish a changed version, fork or "port" of GoldCraftForever.
+3. Copy its code, data or images into another addon or project.
+4. Sell it, include it in a paid product or service, or earn money from it in any other way.
+5. Remove or change this license, the copyright notice, or the NOTICE file.
+
+To ask for permission, message the author through CurseForge.
+
+NO WARRANTY
+GoldCraftForever is provided "as is", without any warranty. Prices, profits and advice are
+estimates. The author isn't responsible for any gold, items or time lost by using it.
+
+ENDING
+If you break these terms, your permission to use GoldCraftForever ends.
+
+NOT AFFILIATED
+GoldCraftForever is a fan-made addon. It is not made, endorsed or supported by Blizzard
+Entertainment. World of Warcraft and WoW Forever are trademarks of Blizzard Entertainment, Inc.
+
+THIRD-PARTY MATERIAL
+The disenchant odds table in Disenchant/Disenchant.lua is adapted from Disenchantry and is
+used under the MIT License. Its copyright notice and license text are in the NOTICE file and
+apply to that table only, not to the rest of GoldCraftForever.
