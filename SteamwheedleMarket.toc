@@ -1,5 +1,5 @@
 ## Interface: 16001
-## OptionalDeps: GoldCraftForever_Data, Baganator, BagSmith, Bagnon, Auctionator, TradeSkillMaster, LibDataBroker-1.1, LibDBIcon-1.0
+## OptionalDeps: GoldCraftForever_Data, SteamwheedleMarket_Data, Baganator, BagSmith, Bagnon, Auctionator, TradeSkillMaster, LibDataBroker-1.1, LibDBIcon-1.0
 ## Title: Steamwheedle Market
 ## Notes: What actually sells on WoW Forever, at all three auction houses, and a daily plan of what to buy, craft and post. Crafting profit, sales rates, tracker, Trade chat deals and a sales ledger.
 ## Notes-deDE: Was sich auf WoW Forever wirklich verkauft, in allen drei Auktionshäusern, und ein Tagesplan: was kaufen, herstellen und einstellen.
@@ -34,6 +34,7 @@ Core\Changelog.lua
 # Market: auction houses, prices, history, deposits, vendors
 Market\AuctionHouseDetect.lua
 Market\CompanionData.lua
+Market\BlizzData.lua
 Market\LivePrices.lua
 Market\Prices.lua
 Market\PriceHistory.lua

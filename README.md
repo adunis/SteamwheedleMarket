@@ -18,6 +18,27 @@ Craftsman's Writs tabs at the auction house, and a writ & crate planner.
 - The disenchant odds table in `Disenchant/Disenchant.lua` is adapted from Disenchantry (MIT
   License, see `NOTICE`).
 
+## Blizzard's hourly auction data (companion)
+
+`companion\SteamwheedleMarketData.exe` runs in the system tray and starts with Windows. Every hour
+it downloads Blizzard's snapshot of the WoW Forever auction houses (Battle.net Game Data API),
+compares it auction by auction with the last one to see what really sold (reposts, cancels and
+expiries don't count), and writes the `SteamwheedleMarket_Data` addon that Steamwheedle reads at
+login or /reload: prices, sales speed with how reliable it is, and the busiest hours to repost.
+
+Put your Battle.net API client in `companion\settings.ini` (never committed):
+
+```
+[api]
+client_id = ...
+secret = ...
+region = eu
+ruleset = 15
+```
+
+Rebuild the exe with `companion\src\build.bat` if you change the source. In game, `/swm blizz`
+shows which Blizzard auction house was matched to each of yours.
+
 ## Install
 
 Copy this folder to `World of Warcraft\_forever_\Interface\AddOns\SteamwheedleMarket`.

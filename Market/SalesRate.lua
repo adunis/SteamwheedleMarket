@@ -430,17 +430,25 @@ function SR.Rate(itemID, house)
     return r, h
 end
 
+-- LOCAL MODIFICATION (2026-12-05): Blizzard's hourly data first (Market/BlizzData.lua): it watches
+-- the auction house around the clock and tells reposts from sales auction by auction, so with 12+
+-- hours of it, it beats comparing your own scans
+SR.BLIZZ_HOURS = 12
 function SR.RateUncached(itemID, market)
     local units, hours = Pool(itemID, market)
-    local fromCompanion
-    if hours < SR.MIN_HOURS then
+    local fromCompanion, fromBlizz
+    local bu, bh   -- (not "ns.BlizzData and ...Sales()": that keeps only the first value)
+    if ns.BlizzData then bu, bh = ns.BlizzData.Sales(itemID, market) end
+    if bu and bh and bh >= SR.BLIZZ_HOURS then
+        units, hours, fromBlizz = bu, bh, true
+    elseif hours < SR.MIN_HOURS then
         -- not enough compared scans of our own (or friends'): the Companion's longer record, if any
         local cu, ch = ns.Companion.Sales(itemID, market)
         if not (cu and ch >= SR.MIN_HOURS) then return nil, hours end
         units, hours, fromCompanion = cu, ch, true
     end
     local perHour = units / hours
-    local r = { perHour = perHour, perDay = perHour * 24, perWeek = perHour * 168, hours = hours, units = units, companion = fromCompanion }
+    local r = { perHour = perHour, perDay = perHour * 24, perWeek = perHour * 168, hours = hours, units = units, companion = fromCompanion, blizz = fromBlizz }
     -- sanity check: more sold in a day than is listed at all is almost always reposts or expiries
     -- counted as sales, so cap it at what's listed (and say so)
     local rec = ns.db.prices[market] and ns.db.prices[market][itemID]
@@ -459,7 +467,7 @@ function SR.Describe(r)
         return string.format("%.1f", x):gsub("%.0$", "")
     end
     return ns.Tr("about ") .. n(r.perHour) .. ns.Tr("/hour, ") .. n(r.perDay) .. ns.Tr("/day, ") .. n(r.perWeek) .. ns.Tr("/week") .. (r.capped and ns.Tr(" (capped at what's listed)") or "")
-        .. (r.companion and ns.Tr(" (from the GoldCraft Companion)") or "")
+        .. (r.companion and ns.Tr(" (from the GoldCraft Companion)") or "") .. (r.blizz and ns.Tr(" (from Blizzard's hourly auction data)") or "")
 end
 
 -- Estimated sales per day, day by day (for charts): { [day] = units per day } at one house.

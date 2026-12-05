@@ -73,7 +73,9 @@ function PT.PerDay(e)
     local house = SellHouse(e)
     if not (house and ns.SalesRate and ns.SalesRate.Rate) then return nil end
     local ok, r = pcall(ns.SalesRate.Rate, e.outputID, house)
-    return ok and type(r) == "table" and r.perDay or nil
+    -- LOCAL MODIFICATION (2026-12-05): also the rate itself (where it came from), second
+    if ok and type(r) == "table" then return r.perDay, r end
+    return nil
 end
 
 -- How far apart the offers are: the average of the cheapest 20% listed against the lowest one.

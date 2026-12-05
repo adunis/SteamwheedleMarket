@@ -1,3 +1,6 @@
 _backup*/
 # your Battle.net API keys stay on your PC
 companion/settings.ini
+# the companion's working files
+companion/state/
+companion/log.txt

@@ -233,10 +233,12 @@ local companionScan, liveScan = {}, {}
 function ns.GetPrice(itemID, house)
     local market = ns.MarketKey(house)
     local scan = ns.db.scans[market]
-    local crec, ct = ns.Companion.Price(itemID, market)
+    local crec, ct, csrc = ns.Companion.Price(itemID, market)
     if crec and (not scan or ct > (scan.t or 0)) then
-        local cs = companionScan[ct]
-        if not cs then cs = { t = ct, companion = true, friend = ns.Tr("the GoldCraft Companion") }; companionScan[ct] = cs end
+        -- LOCAL MODIFICATION (2026-12-05): or Blizzard's hourly data (Market/BlizzData.lua)
+        local ckey = ct .. (csrc or "")
+        local cs = companionScan[ckey]
+        if not cs then cs = { t = ct, companion = true, blizz = csrc == "blizz" or nil, friend = csrc == "blizz" and ns.Tr("Blizzard's hourly data") or ns.Tr("the GoldCraft Companion") }; companionScan[ckey] = cs end
         return crec, cs
     end
     local lrec, lt = ns.Live.Get(itemID, market)

@@ -318,6 +318,12 @@ local function Speed(r)
     local own = ns.SellTime and r.e.outputID and ns.SellTime.Stats(r.e.outputID)
     if own then r.unitHours, r.own = own.hours, own
     elseif r.perDay and r.perDay > 0 then r.unitHours = 24 / r.perDay end
+    -- Blizzard's hourly data (the companion, Market/BlizzData.lua): how far to trust it, and when it sells most
+    local market = r.e.sellAt and r.e.sellAt ~= "Vendor" and ns.MarketKey(r.e.sellAt)
+    if market and ns.BlizzData then
+        if r.rate and r.rate.blizz then r.trust, r.trustWhy = ns.BlizzData.Reliability(r.e.outputID, market) end
+        r.bestText = ns.BlizzData.BestText(r.e.outputID, market)
+    end
     local b = r.batch
     if not (b and b.days and b.profit) then return end
     -- with your own times, the gold is tied up for about as long as one of yours takes to sell
@@ -344,7 +350,8 @@ local function CraftRows()
             local e = ns.Profit.Recipe(id)
             if e and e.profitBuy and (not f.profitable or e.profitBuy > 0) then
                 local b = PT and PT.Batch(e)
-                local r = { id = id, e = e, prof = rec.p, perDay = PT and PT.PerDay(e), batch = b and b.crafts and b or nil, batchInfo = b }
+                local r = { id = id, e = e, prof = rec.p, batch = b and b.crafts and b or nil, batchInfo = b }
+                if PT then r.perDay, r.rate = PT.PerDay(e) end
                 r.excl = PT and PT.Exclusivity(e)
                 r.market = PT and PT.Market(e)
                 Speed(r)
@@ -421,6 +428,10 @@ local function BuildCraft(page)
             row.cols.profit:SetText(Signed(r.e.profitBuy))
             if r.own then
                 row.cols.day:SetText("|TInterface\\RaidFrame\\ReadyCheck-Ready:10:10|t" .. (r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) .. Hours(r.unitHours) .. "|r")
+            elseif r.unitHours and (r.trust == "high" or r.trust == "medium") then
+                -- Blizzard's hourly data: trusted (high) in color, medium in white
+                local col = r.trust == "high" and (r.unitHours <= 2 and GREEN or (r.unitHours <= 12 and "|cffffffff" or GRAY)) or "|cffffffff"
+                row.cols.day:SetText(col .. Hours(r.unitHours) .. "|r")
             else
                 row.cols.day:SetText(r.unitHours and (GRAY .. "~" .. Hours(r.unitHours) .. "|r") or GRAY .. "?|r")
             end
@@ -443,10 +454,15 @@ local function BuildCraft(page)
             if r.own then
                 GameTooltip:AddDoubleLine(ns.Tr("Yours sell in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
                 GameTooltip:AddLine(string.format(ns.Tr("from your own auctions: %d sold in %d sales, posting to sale"), r.own.units, r.own.sales), 0.6, 0.6, 0.6)
+            elseif r.unitHours and r.trust then
+                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
+                local label = ({ high = ns.Tr("|cff4cd137reliable|r"), medium = ns.Tr("|cffffffffreasonably sure|r"), low = ns.Tr("|cff8c8c8crough, not much data yet|r") })[r.trust]
+                GameTooltip:AddLine(string.format(ns.Tr("Blizzard's hourly data: %s (%s)"), label, r.trustWhy or ""), 0.6, 0.6, 0.6, true)
             elseif r.unitHours then
                 GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), "~" .. Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
                 GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
             end
+            if r.bestText then GameTooltip:AddLine(r.bestText, 0.4, 0.75, 1, true) end
             if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
             if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
             if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
@@ -659,9 +675,14 @@ function T.ShowCraft(r)
     -- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
     local speed = ""
     if r.gpd then
-        speed = "\n" .. string.format(r.own and ns.Tr("Yours sell in about %s. Gold back: %s a day") or ns.Tr("One sells in about ~%s (rough). Gold back: %s a day"), Hours(r.unitHours), Signed(r.gpd))
+        local fmt = r.own and ns.Tr("Yours sell in about %s. Gold back: %s a day")
+            or (r.trust == "high" and ns.Tr("One sells in about %s (reliable: Blizzard's hourly data). Gold back: %s a day"))
+            or (r.trust == "medium" and ns.Tr("One sells in about %s (Blizzard's hourly data). Gold back: %s a day"))
+            or ns.Tr("One sells in about ~%s (rough). Gold back: %s a day")
+        speed = "\n" .. string.format(fmt, Hours(r.unitHours), Signed(r.gpd))
             .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
     end
+    if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
     d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
     local crafts = b and b.crafts or 1
     local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
