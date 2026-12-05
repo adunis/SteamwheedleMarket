@@ -197,6 +197,7 @@ namespace SteamwheedleCompanion
             catch { }
         }
 
+        static readonly char[] SP = { ' ' };
         static long Unix(DateTime utc) { return (long)(utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds; }
         static int Day(long unix) { return (int)(unix / 86400); }
 
@@ -365,7 +366,7 @@ namespace SteamwheedleCompanion
                 {
                     foreach (var line in File.ReadLines(SnapFile(h.Id)))
                     {
-                        var f = line.Split(' ');
+                        var f = line.Split(SP);
                         if (f[0] == "t")
                         {
                             h.SnapT = long.Parse(f[1]);
@@ -384,7 +385,7 @@ namespace SteamwheedleCompanion
                 {
                     foreach (var line in File.ReadLines(StatsFile(h.Id)))
                     {
-                        var f = line.Split(' ');
+                        var f = line.Split(SP);
                         if (f.Length < 4) continue;
                         int item = int.Parse(f[0]), day = int.Parse(f[1]);
                         Dictionary<int, double[]> days;
@@ -396,7 +397,7 @@ namespace SteamwheedleCompanion
                 {
                     foreach (var line in File.ReadLines(HoursFile(h.Id)))
                     {
-                        var f = line.Split(' ');
+                        var f = line.Split(SP);
                         if (f[0] == "F") h.FadeDay = int.Parse(f[1]);
                         else if (f[0] == "A") h.All = ParseNums(f, 1);
                         else if (f.Length >= 49) h.Hours[int.Parse(f[0])] = ParseNums(f, 1);
