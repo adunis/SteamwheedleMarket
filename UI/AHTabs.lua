@@ -322,6 +322,11 @@ local function Speed(r)
     local market = r.e.sellAt and r.e.sellAt ~= "Vendor" and ns.MarketKey(r.e.sellAt)
     if market and ns.BlizzData then
         if r.rate and r.rate.blizz then r.trust, r.trustWhy = ns.BlizzData.Reliability(r.e.outputID, market) end
+        local interval = ns.BlizzData.Repost(r.e.outputID, market)
+        r.depositText = ns.RepostCostText and ns.RepostCostText(r.e.outputID, r.e.sellAt, interval and interval.hours)
+        r.pressureText = ns.BlizzData.RefreshPressureText(r.e.outputID, market)
+        r.newListingsText = ns.BlizzData.NewListingsText(r.e.outputID, market)
+        r.repostText = ns.BlizzData.RepostText(r.e.outputID, market)
         r.bestText = ns.BlizzData.BestText(r.e.outputID, market)
         r.gap = ns.BlizzData.Gap(r.e.outputID, market)
     end
@@ -467,6 +472,10 @@ local function BuildCraft(page)
                 GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), "~" .. Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
                 GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
             end
+            if r.depositText then GameTooltip:AddLine(r.depositText, 1, 0.8, 0.4, true) end
+            if r.pressureText then GameTooltip:AddLine(r.pressureText, 0.7, 0.9, 0.8, true) end
+            if r.newListingsText then GameTooltip:AddLine(r.newListingsText, 0.7, 0.9, 0.8, true) end
+            if r.repostText then GameTooltip:AddLine(r.repostText, 1, 0.7, 0.3, true) end
             if r.bestText then GameTooltip:AddLine(r.bestText, 0.4, 0.75, 1, true) end
             if r.gap then GameTooltip:AddLine(ns.BlizzData.GapText(r.gap), 1, 0.6, 0.2, true) end
             if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
@@ -688,6 +697,10 @@ function T.ShowCraft(r)
         speed = "\n" .. string.format(fmt, Hours(r.unitHours), Signed(r.gpd))
             .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
     end
+    if r.depositText then speed = speed .. "\n" .. r.depositText end
+    if r.pressureText then speed = speed .. "\n" .. r.pressureText end
+    if r.newListingsText then speed = speed .. "\n" .. r.newListingsText end
+    if r.repostText then speed = speed .. "\n|cffffbb66" .. r.repostText .. "|r" end
     if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
     if r.gap then speed = speed .. "\n|cffff9933" .. ns.BlizzData.GapText(r.gap) .. "|r" end
     d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))

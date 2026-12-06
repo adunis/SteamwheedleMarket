@@ -161,3 +161,6 @@ UI\LoginPlan.lua
 
 # Slash commands
 Core\Commands.lua
+
+# Local browser dashboard snapshots
+Market\WebExport.lua

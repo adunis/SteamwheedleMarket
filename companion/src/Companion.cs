@@ -164,6 +164,8 @@ namespace SteamwheedleCompanion
         public Dictionary<int, double[]> PriceHours = new Dictionary<int, double[]>();
         public Dictionary<int, Dictionary<int, double[]>> Daily = new Dictionary<int, Dictionary<int, double[]>>();
         public int PriceFadeDay;
+        // Per item/day: hours observed, intervals with new competitive auction IDs, comparisons, latest time.
+        public Dictionary<int, Dictionary<int, double[]>> Competition = new Dictionary<int, Dictionary<int, double[]>>();
         public bool Empty;
     }
 
@@ -254,11 +256,50 @@ namespace SteamwheedleCompanion
             return outd;
         }
 
+        // Count occupied intervals, not stacks: a batch of 200 postings is one observed arrival interval.
+        // Reposts count as competition. Auction IDs have no owner, so own postings cannot be excluded.
+        internal static void NoteCompetition(House h, Dictionary<long, Listing> prev, Dictionary<long, Listing> cur, long curT, double gap)
+        {
+            var floor = new Dictionary<int, long>();
+            foreach (var l in prev.Values)
+            {
+                long m;
+                if (l.Unit > 0 && (!floor.TryGetValue(l.Item, out m) || l.Unit < m)) floor[l.Item] = l.Unit;
+            }
+            var hit = new HashSet<int>();
+            var arrivals = new Dictionary<int, double[]>();
+            foreach (var kv in cur)
+            {
+                long m;
+                if (!prev.ContainsKey(kv.Key) && kv.Value.Unit > 0)
+                {
+                    double[] a;
+                    if (!arrivals.TryGetValue(kv.Value.Item, out a)) { a = new double[3]; arrivals[kv.Value.Item] = a; }
+                    a[0]++; a[2] += kv.Value.Qty;
+                    if (floor.TryGetValue(kv.Value.Item, out m) && kv.Value.Unit <= m) { hit.Add(kv.Value.Item); a[1]++; }
+                }
+            }
+            int day = Day(curT);
+            foreach (int item in floor.Keys)
+            {
+                Dictionary<int, double[]> days;
+                if (!h.Competition.TryGetValue(item, out days)) { days = new Dictionary<int, double[]>(); h.Competition[item] = days; }
+                foreach (int old in days.Keys.Where(d => d <= day - KeepDays).ToList()) days.Remove(old);
+                double[] b;
+                if (!days.TryGetValue(day, out b)) { b = new double[8]; days[day] = b; }
+                b[0] += gap; b[1] += hit.Contains(item) ? 1 : 0; b[2]++; b[3] = curT;
+                double[] a;
+                if (arrivals.TryGetValue(item, out a)) { b[4] += a[0]; b[5] += a[1]; b[6] += a[2]; }
+                b[7] += gap; // separate exposure: older records did not track listing counts
+            }
+        }
+
         // ---------- what sold between two snapshots
         void Compare(House h, Dictionary<long, Listing> prev, Dictionary<long, Listing> cur, long prevT, long curT)
         {
             double gap = (curT - prevT) / 3600.0;
             if (gap < 0.15 || gap > 3.0) { Log(h.Name + " " + h.Id + ": gap of " + gap.ToString("0.0") + "h, not compared"); return; }
+            NoteCompetition(h, prev, cur, curT, gap);
             var newMin = new Dictionary<int, long>();
             var fresh = new Dictionary<string, int>();   // new auctions by item:price:amount
             foreach (var kv in cur)
@@ -459,6 +500,11 @@ namespace SteamwheedleCompanion
                     if (d.Key > cutoff)
                         st.Append(item.Key).Append(' ').Append(d.Key).Append(' ').Append(d.Value[0].ToString("0.00", CultureInfo.InvariantCulture)).Append(' ').Append(d.Value[1].ToString("0", CultureInfo.InvariantCulture)).Append('\n');
             WriteAtomic(StatsFile(h.Id), st.ToString());
+            var cp = new StringBuilder();
+            foreach (var item in h.Competition)
+                foreach (var d in item.Value)
+                    if (d.Key > cutoff) cp.Append(item.Key).Append(' ').Append(d.Key).Append(' ').Append(Nums(d.Value)).Append('\n');
+            WriteAtomic(System.IO.Path.Combine(State, "competition_" + h.Id + ".txt"), cp.ToString());
             var hs = new StringBuilder();
             hs.Append("F ").Append(h.FadeDay).Append('\n');
             hs.Append("A ").Append(Nums(h.All)).Append('\n');
@@ -508,6 +554,19 @@ namespace SteamwheedleCompanion
                         days[day] = new double[] { double.Parse(f[2], CultureInfo.InvariantCulture), double.Parse(f[3], CultureInfo.InvariantCulture) };
                     }
                 }
+                string compFile = System.IO.Path.Combine(State, "competition_" + h.Id + ".txt");
+                if (File.Exists(compFile))
+                    foreach (var line in File.ReadLines(compFile))
+                    {
+                        var f = line.Split(SP);
+                        if (f.Length < 6) continue;
+                        int item = int.Parse(f[0]);
+                        Dictionary<int, double[]> days;
+                        if (!h.Competition.TryGetValue(item, out days)) { days = new Dictionary<int, double[]>(); h.Competition[item] = days; }
+                        var row = new double[8];
+                        for (int i = 0; i < 8 && i + 2 < f.Length; i++) row[i] = double.Parse(f[i + 2], CultureInfo.InvariantCulture);
+                        days[int.Parse(f[1])] = row;
+                    }
                 if (File.Exists(HoursFile(h.Id)))
                 {
                     foreach (var line in File.ReadLines(HoursFile(h.Id)))
@@ -663,7 +722,7 @@ namespace SteamwheedleCompanion
                         cost += k * (double)l.Unit; got += k;
                         if (got >= want) break;
                     }
-                    sb.Append('[').Append(kv.Key).Append("]=\"").Append(li[0].Unit).Append(':').Append((long)(cost / Math.Max(1, got))).Append(':').Append(listed).Append(':').Append(h.SnapT).Append("\",");
+                    sb.Append('[').Append(kv.Key).Append("]=\"").Append(li[0].Unit).Append(':').Append((long)(cost / Math.Max(1, got))).Append(':').Append(listed).Append(':').Append(h.SnapT).Append(':').Append(li.Count).Append("\",");
                 }
                 sb.Append("},\ns = {");
                 // sales over the last 7 days: units sold, hours watched
@@ -689,6 +748,15 @@ namespace SteamwheedleCompanion
                     }
                     sb.Append('[').Append(kv.Key).Append("]=\"").Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(hours.ToString("0.0", CultureInfo.InvariantCulture))
                       .Append(':').Append(rates.Count).Append(':').Append(cv.ToString("0.00", CultureInfo.InvariantCulture)).Append("\",");
+                }
+                sb.Append("},\n");
+                sb.Append("rp = {");
+                foreach (var item in h.Competition)
+                {
+                    double hours = 0, hits = 0, samples = 0, latest = 0, arrivals = 0, competitive = 0, units = 0, countHours = 0;
+                    foreach (var d in item.Value)
+                        if (d.Key > today - KeepDays) { hours += d.Value[0]; hits += d.Value[1]; samples += d.Value[2]; latest = Math.Max(latest, d.Value[3]); arrivals += d.Value[4]; competitive += d.Value[5]; units += d.Value[6]; countHours += d.Value[7]; }
+                    if (hours > 0) sb.Append('[').Append(item.Key).Append("]=\"").Append(hours.ToString("0.###", CultureInfo.InvariantCulture)).Append(':').Append(hits).Append(':').Append(samples).Append(':').Append(latest.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(arrivals.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(competitive.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(countHours.ToString("0.###", CultureInfo.InvariantCulture)).Append("\",");
                 }
                 sb.Append("},\n");
                 // sales per hour of the day (UTC): the whole house, and items with enough sales

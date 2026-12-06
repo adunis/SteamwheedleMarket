@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Steamwheedle · Auction desk</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body>
+<aside class="sidebar">
+  <a class="brand" href="#market"><span class="brand-mark">S<span>₩</span></span><span>STEAMWHEEDLE<small>YOUR AUCTION DESK</small></span></a>
+  <div class="side-label">WORKSPACE</div>
+  <nav aria-label="Dashboard sections">
+    <button data-tab="market" class="active"><span>▤</span> Market explorer</button>
+    <button data-tab="crafts"><span>◇</span> Crafting desk</button>
+    <button data-tab="auctions"><span>▥</span> My auctions</button>
+    <button data-tab="activity"><span>≋</span> Sales & postings</button>
+    <button data-tab="sources"><span>◫</span> Data sources</button>
+  </nav>
+  <div class="side-bottom"><div class="local-label">LOCAL WORKSPACE</div><p>Your scans. Your market.<br>Refreshed from this computer.</p><div class="rule"></div><p class="small">Game data saves on <kbd>/reload</kbd> or logout. The companion updates independently.</p></div>
+</aside>
+<main>
+  <header><div><div class="eyebrow">STEAMWHEEDLE MARKET / FOREVER</div><h1 id="title">Market explorer</h1><p id="subtitle">Find your next sale. Understand the competition.</p></div><div class="header-actions"><label class="auto"><input type="checkbox" id="auto" checked> Auto-refresh</label><button id="refresh" class="primary">Refresh data</button></div></header>
+  <div id="error" role="alert" hidden></div>
+  <section class="context" aria-label="Data selection">
+    <label>ACCOUNT<select id="account" aria-label="Account"></select></label>
+    <label>IN-GAME MARKET<select id="market" aria-label="In-game market"></select></label>
+    <label>COMPANION HOUSE<select id="house" aria-label="Companion house"></select></label>
+    <div class="source-control"><span>PRICE & SALES SOURCE</span><div class="segmented" role="group" aria-label="Price and sales source"><button data-source="combined" class="active">Combined</button><button data-source="game">In game</button><button data-source="companion">Companion</button></div></div>
+  </section>
+  <div id="freshness" class="freshness" aria-live="polite">Reading your auction files…</div>
+  <section id="stats" class="stats" aria-label="Market summary"></section>
+  <section class="workspace">
+    <div class="workspace-head"><div><h2 id="sectionTitle">The market, at a glance</h2><p id="sectionNote">Compare supply, demand and how often the competition refreshes.</p></div><button id="export" class="secondary">Export CSV</button></div>
+    <div id="filters" class="filters"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search item name or ID…" aria-label="Search items"></label><select id="filter" aria-label="Filter results"><option value="all">All items</option><option value="named">Named items</option><option value="gaps">Market gaps</option><option value="pressure">Refresh pressure available</option><option value="lowpressure">Low refresh pressure (&lt;25% / day)</option><option value="stale">Stale prices</option></select><span id="resultCount"></span></div>
+    <div id="content" aria-live="polite"><div class="empty">Loading your market…</div></div>
+    <div id="pagination" class="pagination"><span id="pageLabel"></span><div><button id="prev" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div></div>
+  </section>
+  <footer><span id="footnote">Read-only snapshots · no posting or cancelling from the browser</span><span>Steamwheedle / Auction desk</span></footer>
+</main>
+<div id="overlay" hidden></div><aside id="detail" role="dialog" aria-modal="true" aria-labelledby="detailTitle" hidden><button id="closeDetail" class="close" aria-label="Close item details">×</button><div id="detailContent"></div></aside>
+<noscript>This dashboard needs JavaScript. Start it with “Open Dashboard.cmd” in the dashboard folder.</noscript>
+</body></html>

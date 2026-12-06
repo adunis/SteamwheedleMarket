@@ -4,3 +4,9 @@ companion/settings.ini
 # the companion's working files
 companion/state/
 companion/log.txt
+
+# Local dashboard runtime and generated Python files
+__pycache__/
+*.pyc
+dashboard/*.log
+companion/*.next.exe

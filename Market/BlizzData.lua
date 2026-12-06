@@ -72,6 +72,56 @@ local function Field(house, id, kind, itemID)
     return v or nil
 end
 
+-- Snapshot-resolution check interval, not a sale guarantee or a timer since your post.
+function B.Repost(itemID, market)
+    local house, id = HouseFor(market)
+    if not house then return nil, "No matching companion auction house." end
+    local v = Field(house, id, "rp", itemID)
+    if not (v and v[4]) then return nil, "Learning: needs new hourly snapshots." end
+    if time() - v[4] > 6 * 3600 then return nil, "Competition data is stale: update the companion and /reload." end
+    if v[1] < 12 or v[3] < 6 then return nil, "Learning: needs at least 12 watched hours and 6 comparisons." end
+    if v[2] < 3 then return nil, "Too few competitive arrivals to estimate a repost interval." end
+    local h = v[1] / v[2]
+    local resolution = v[1] / v[3]
+    return { hours = h, resolution = resolution, hits = v[2], samples = v[3], watched = v[1],
+        text = h <= resolution * 1.25 and string.format("~%.1fh or less", resolution)
+            or (h >= 24 and "24h+" or string.format("~%.1fh", h)) }
+end
+
+function B.NewListings(itemID, market)
+    local house, id = HouseFor(market)
+    if not house then return nil end
+    local v = Field(house, id, "rp", itemID)
+    if not (v and v[8] and v[8] > 0) or time() - v[4] > 6 * 3600 then return nil end
+    local price = Field(house, id, "p", itemID)
+    local count = price and price[5]
+    local perHour = v[5] / v[8]
+    return { perHour = perHour, competitive = v[6] / v[8], units = v[7] / v[8], hours = v[8],
+        listings = count, refresh24 = count and count > 0 and perHour * 24 / count or nil }
+end
+
+function B.NewListingsText(itemID, market)
+    local r = B.NewListings(itemID, market)
+    if not r then return ns.Tr("New listings/reposts per hour: learning (needs a new companion comparison).") end
+    return string.format(ns.Tr("New listings/reposts per hour: %.1f (%.1f at or below the previous cheapest price; %.1fh watched). Counts listings, not stack units. Includes your own posts and misses listings between snapshots."), r.perHour, r.competitive, r.hours)
+end
+
+function B.RefreshPressureText(itemID, market)
+    local r = B.NewListings(itemID, market)
+    if not (r and r.refresh24) then return ns.Tr("Listing refresh pressure / 24h: waiting for listing counts and arrival data.") end
+    local units, hours = B.Sales(itemID, market)
+    local p = B.Price(itemID, market)
+    local stock = units and units > 0 and hours and hours >= 12 and p and p[3] / (units / hours * 24)
+    return string.format(ns.Tr("Listing refresh pressure / 24h: %.1f%% (%d listings; %.1f new/reposts per hour). Lower means less listing churn, not a sale probability."), r.refresh24 * 100, r.listings, r.perHour)
+        .. (stock and string.format(ns.Tr(" Stock: %.1f days at the estimated sales pace."), stock) or ns.Tr(" Buyer demand is not established yet."))
+end
+
+function B.RepostText(itemID, market)
+    local r, why = B.Repost(itemID, market)
+    if not r then return ns.Tr("Check/repost: ") .. ns.Tr(why) end
+    return string.format(ns.Tr("Check/repost every %s: new listings at or below the previous cheapest price in %d/%d comparisons (%.0fh watched). Check live before cancelling; this is not a sale guarantee. Hourly snapshots miss short-lived listings and include your own posts."), r.text, r.hits, r.samples, r.watched)
+end
+
 function B.Price(itemID, market)
     local house, id = HouseFor(market)
     if not house then return nil end
