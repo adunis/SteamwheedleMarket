@@ -35,3 +35,17 @@ assert.equal(m.windows[0].repeated,true);
 assert.equal(m.windows[0].day,0);
 assert.equal(m.windows[0].hour,19);
 console.log('Weekly timeline tests passed: Rome, midnight, DST, exposure, missing vs zero, legacy separation, repeat coverage and all 168 cells.');
+
+const {rangeStats}=require('../sales-timeline.js');
+const profile=Array(48).fill(0);
+for(let h=17;h<23;h++){profile[h]=2;profile[h+24]=6;}
+let r=rangeStats(profile,18,24,stamp('2026-12-07T12:00:00Z'));
+assert.equal(r.rate,3);assert.equal(r.covered,6);assert.equal(r.hours,12);
+assert.equal(rangeStats(profile,17,24,stamp('2026-12-07T12:00:00Z')).rate,null);
+assert.equal(rangeStats(profile,18,18),null);
+assert.equal(rangeStats(null,18,24),null);
+const full=Array(24).fill(2).concat(Array(24).fill(0));
+assert.equal(rangeStats(full,22,2).length,4);
+assert.equal(rangeStats(full,0,24).rate,0);
+assert.equal(rangeStats(profile,19,24,stamp('2026-07-07T12:00:00Z')).rate,3);
+console.log('Selling-hour range tests passed');

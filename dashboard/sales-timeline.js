@@ -122,7 +122,22 @@
     }
     el.addEventListener('click',inspect);el.addEventListener('focusin',inspect);el.addEventListener('mouseover',inspect);
   }
-  const api={model,render,mount,localParts,DAYS,ZONE};
+  function rangeStats(profile, start, end, now=Date.now()/1000) {
+    if (!profile || profile.length!==48 || start<0 || start>23 || end<0 || end>24 || start===end) return null;
+    const length=(end-start+24)%24 || 24;
+    const midnight=Math.floor(now/86400)*86400;
+    const offset=localParts(midnight).hour;
+    let units=0, hours=0, rateSum=0, covered=0;
+    for(let i=0;i<length;i++) {
+      const utc=((start+i-offset)%24+24)%24, h=profile[utc], u=profile[utc+24];
+      if(!Number.isFinite(h)||!Number.isFinite(u)||h<0||u<0)return null;
+      hours+=h;units+=u;
+      if(h>=.5){covered++;rateSum+=u/h;}
+    }
+    // Equal weight per clock hour avoids over-weighting frequently watched hours.
+    return {rate:covered===length?rateSum/length:null, hours, units, covered, length};
+  }
+  const api={model,render,mount,localParts,rangeStats,DAYS,ZONE};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.SalesTimeline=api;
 })(globalThis);

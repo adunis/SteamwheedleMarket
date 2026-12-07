@@ -28,6 +28,13 @@
   <section class="workspace">
     <div class="workspace-head"><div><h2 id="sectionTitle">The market, at a glance</h2><p id="sectionNote">Compare supply, demand and how often the competition refreshes.</p></div><button id="export" class="secondary">Export CSV</button></div>
     <div id="filters" class="filters"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search item name or ID…" aria-label="Search items"></label><select id="filter" aria-label="Filter results"><option value="all">All items</option><option value="named">Named items</option><option value="gaps">Market gaps</option><option value="pressure">Refresh pressure available</option><option value="lowpressure">Low refresh pressure (&lt;25% / day)</option><option value="stale">Stale prices</option></select><span id="resultCount"></span></div>
+    <section id="sellingHours" class="selling-hours" aria-label="Selling hours filter">
+      <label><input id="hoursEnabled" type="checkbox"> Filter by selling hours</label>
+      <label>From <select id="hoursStart" aria-label="Selling hours from"></select></label>
+      <label>To <select id="hoursEnd" aria-label="Selling hours to"></select></label>
+      <label>Minimum units / hour <input id="hoursMinimum" aria-label="Minimum estimated units per hour" type="number" min="0" step="0.1" value="1"></label>
+      <p id="hoursNote">Europe/Rome · all weekdays combined · companion estimates after likely repost exclusions. Requires at least 30 weighted minutes observed in every selected hour. Older hourly totals use Rome’s current offset.</p>
+    </section>
     <div id="content" aria-live="polite"><div class="empty">Loading your market…</div></div>
     <div id="pagination" class="pagination"><span id="pageLabel"></span><div><button id="prev" class="secondary">Previous</button><button id="next" class="secondary">Next</button></div></div>
   </section>

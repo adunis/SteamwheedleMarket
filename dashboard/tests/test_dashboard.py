@@ -5,10 +5,19 @@ import time
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from server import LuaData, competition, own_times, deposit_info, sales_timeline
+from server import LuaData, competition, own_times, deposit_info, sales_timeline, hourly_profiles
 
 
 class DataTests(unittest.TestCase):
+    def test_hour_profiles_are_item_specific_and_reject_invalid_values(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state=Path(temp)
+            (state/'hours_124.txt').write_text('42 '+' '.join(['2']*24+['6']*24)+'\n43 '+' '.join(['nan']*48)+'\n')
+            profiles=hourly_profiles(state,124)
+            self.assertEqual(profiles[42][24],6)
+            self.assertNotIn(43,profiles)
+            self.assertEqual(hourly_profiles(state,999),{})
+
     def test_timeline_records_keep_zero_sales_and_reject_overlap(self):
         with tempfile.TemporaryDirectory() as temp:
             state=Path(temp); directory=state/'timeline_124';directory.mkdir()

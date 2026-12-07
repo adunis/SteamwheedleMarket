@@ -94,3 +94,16 @@ Timeline checks: `node tests/test_sales_timeline.js` (from dashboard),
 `python -m unittest discover -s tests`, and `companion/tests/run.ps1` from the addon
 root. Tests cover missing vs zero, Rome midnight/week boundaries, DST changes,
 rate/exposure conservation, legacy separation and repeated-week coverage.
+
+### Selling-hours filter
+
+In Market explorer, enable **Filter by selling hours**, choose a Rome-time range
+(default 18:00–24:00), and set the minimum estimated units/hour (default 1).
+Matches start sorted by selected-hour rate. Overnight ranges are supported.
+This uses the companion’s existing item-specific hourly profile across all weekdays,
+after its existing likely-repost/expiry exclusions; it does not exclude your own
+activity by identity. Every selected hour needs at least 30 weighted minutes observed.
+The rate averages the individual clock-hour rates equally; watched hours show the
+weighted evidence, not the length of one evening. Unknown items are excluded.
+Older undated buckets use Rome’s current offset and cannot distinguish historical DST.
+The filter is unavailable for In game only. Market demand is not your sale probability.

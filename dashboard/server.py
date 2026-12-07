@@ -236,6 +236,23 @@ def sales_timeline(state_dir, house, item, now):
                 daysKept=28,warnings=sorted(set(warnings)))
 
 
+def hourly_profiles(state_dir, house):
+    """Item-only weighted UTC hourly observations, read once for the market table."""
+    path = state_dir / f'hours_{house}.txt'
+    profiles = {}
+    if path.exists():
+        with path.open(encoding='utf-8-sig') as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) != 49: continue
+                try:
+                    v = [float(x) for x in parts[1:]]
+                    if all(0 <= x < float('inf') for x in v):
+                        profiles[int(parts[0])] = v
+                except ValueError: continue
+    return profiles
+
+
 class Store:
     def __init__(self):
         self.cache, self.datasets = {}, {}
@@ -303,6 +320,7 @@ class Store:
                     if len(fields) == 5 and fields[0] != 't': counts[int(fields[1])] += 1
         ids = (set(game) | set(live)) if source == 'game' else set(cp) if source == 'companion' else set(game) | set(live) | set(cp)
         own = own_times(db, names, now)
+        hourly = hourly_profiles(ADDON/'companion'/'state', house) if source != 'game' else {}
         rows, by_id = [], {}
         for item in ids:
             gp, gt, gsource = game.get(item, {}), scan.get('t', 0), 'In-game scan'
@@ -342,6 +360,7 @@ class Store:
                        stockDays=listed/per_day if listed is not None and per_day else None)
             row.update(deposit_info(db,item,market.split(':')[-1]))
             row['vendorSell']=db.get('vendorSell',{}).get(item)
+            row['hourlyProfile'] = hourly.get(item)
             cost=db.get('costs',{}).get(item,{}).get('c')
             row['costBasis']=cost
             row['margin']=price*(.85 if market.endswith(':Neutral') else .95)-cost if price is not None and cost is not None else None
