@@ -20,6 +20,16 @@ class Test {
  string dir=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"swm-competition-"+Guid.NewGuid().ToString("N"),"companion");
  var c=new Collector(dir); h.Id=113;
  typeof(Collector).GetMethod("SaveHouse",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c,new object[]{h});
+ long timelineEnd=(long)(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
+ c.WriteSalesTimeline(h,timelineEnd-3600,timelineEnd,new HashSet<int>{10,20},new Dictionary<int,double>{{10,4}});
+ c.WriteSalesTimeline(h,timelineEnd-3600,timelineEnd,new HashSet<int>{10},new Dictionary<int,double>{{10,99}});
+ string timelineFile=System.IO.Path.Combine(c.State,"timeline_113",timelineEnd+".gz");
+ using(var file=System.IO.File.OpenRead(timelineFile))
+ using(var zip=new System.IO.Compression.GZipStream(file,System.IO.Compression.CompressionMode.Decompress))
+ using(var reader=new System.IO.StreamReader(zip)) {
+   string recorded=reader.ReadToEnd();
+   Assert(recorded.Contains("10 4") && recorded.Contains("20 0") && !recorded.Contains("10 99"),"dated timeline is atomic, includes zero sales and is idempotent");
+ }
  var loaded=new House {Id=113};
  typeof(Collector).GetMethod("LoadHouse",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c,new object[]{loaded});
  Assert(loaded.Competition[10][day][1]==1 && loaded.Competition[10][day][3]==1800003600 && loaded.Competition[10][day][4]==2 && loaded.Competition[10][day][7]==2,"persist roundtrip");

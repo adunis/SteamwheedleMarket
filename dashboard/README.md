@@ -66,3 +66,31 @@ sale. If it expires instead, another deposit is lost. Quantity scaling is only a
 estimate; use the game's stack quote for an exact cost. Extra cancellation fees
 are not included. Cheap deposits may encourage competitors to repost, but observed
 arrival rates, not deposit price, determine the displayed competition measurements.
+
+## Whole-week sales heatmap
+
+Open an item in Market explorer to see Monday–Sunday rows and all 24 hour columns
+at once. The grid uses **Europe/Rome**, including GMT+1 in winter and Rome's DST
+transitions. Brighter squares mean more estimated units sold per observed hour.
+Hover, focus or click a cell for its units, exposure hours and distinct dates.
+Hatching means unobserved; a dark cell with a dot means observed but no sales.
+
+The companion now keeps compressed, dated comparisons under
+`companion/state/timeline_<house>/` for 28 days. It writes one atomic file per
+snapshot and includes watched items with zero sales. These files are local data
+and excluded from Git. Comparison intervals are split into Rome calendar hours;
+sales are allocated proportionally across each interval, not claimed as exact
+purchase times. Rates divide by watched time, avoiding a bias toward hours scanned
+more frequently. Snapshot sales remain inferred rather than confirmed purchases.
+
+Older 24-hour profiles remain visible below the grid and may supply an all-days
+peak. They are never fabricated into weekday cells. The weekly grid starts filling
+on the updated companion's next comparison. A three-hour peak needs at least one
+watched hour in each cell; until every cell in that window has observations on two
+distinct dates, it is labelled an early observation. Unwatched periods cannot be
+compared. Stale data is identified after six hours.
+
+Timeline checks: `node tests/test_sales_timeline.js` (from dashboard),
+`python -m unittest discover -s tests`, and `companion/tests/run.ps1` from the addon
+root. Tests cover missing vs zero, Rome midnight/week boundaries, DST changes,
+rate/exposure conservation, legacy separation and repeated-week coverage.

@@ -1,13 +1,25 @@
 import sys
 import tempfile
+import gzip
 import time
 import unittest
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from server import LuaData, competition, own_times, deposit_info
+from server import LuaData, competition, own_times, deposit_info, sales_timeline
 
 
 class DataTests(unittest.TestCase):
+    def test_timeline_records_keep_zero_sales_and_reject_overlap(self):
+        with tempfile.TemporaryDirectory() as temp:
+            state=Path(temp); directory=state/'timeline_124';directory.mkdir()
+            for start,end,content in [(100000,103600,'42 0\n43 5\n'),(100000,104000,'42 9\n'),(103600,107200,'43 2\n')]:
+                with gzip.open(directory/f'{end}.gz','wt',encoding='utf-8') as f:
+                    f.write(f'v1 {start} {end}\n'+content)
+            r=sales_timeline(state,124,42,110000)
+            self.assertEqual(r['intervals'],[[100000,103600,0]])
+            self.assertTrue(r['warnings'])
+            self.assertEqual(r['legacyHourly'],[])
+
     def test_deposits_distinguish_unknown_and_non_vendor(self):
         self.assertIsNone(deposit_info({},42,'Horde')['deposit24'])
         self.assertEqual(deposit_info({'vendorSell':{42:0}},42,'Horde')['deposit24'],1)

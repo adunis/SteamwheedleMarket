@@ -4,6 +4,8 @@ SavedVariables are parsed as data; no Lua is executed and no credentials are rea
 from __future__ import annotations
 import argparse
 import collections
+import gzip
+from functools import lru_cache
 import json
 import mimetypes
 from pathlib import Path
@@ -179,6 +181,59 @@ def deposit_info(db, item, faction):
     if vendor is None: return {'deposit24': None, 'depositEstimated': True, 'depositSource': 'Unknown; check the item at the auction house'}
     if vendor==0: return {'deposit24': 1, 'depositEstimated': True, 'depositSource': '1 copper fallback for a known non-vendor item'}
     return {'deposit24':max(1,int(vendor*.3*(5 if faction=='Neutral' else 1)+.5)), 'depositEstimated':True, 'depositSource':'Estimated from vendor sell value; the game quote takes priority'}
+
+
+@lru_cache(maxsize=8192)
+def timeline_observation(path, modified, size, item):
+    """Only the selected item's observation is cached, not every auction-house item."""
+    with gzip.open(path, 'rt', encoding='utf-8-sig') as f:
+        header=f.readline().split()
+        if len(header)!=3 or header[0]!='v1': raise ValueError('Unknown timeline format')
+        start,end=int(header[1]),int(header[2])
+        if not 0 < end-start <= 10800: raise ValueError('Invalid comparison interval')
+        prefix=str(item)+' '
+        for line in f:
+            if line.startswith(prefix):
+                units=float(line.split()[1])
+                if units < 0: raise ValueError('Invalid sales count')
+                return [start,end,units]
+    return None
+
+
+def sales_timeline(state_dir, house, item, now):
+    """Dated comparisons plus explicitly separate legacy profiles; no fabricated weekdays."""
+    intervals=[]; warnings=[]
+    directory=state_dir/f'timeline_{house}'
+    for path in sorted(directory.glob('*.gz')):
+        if not path.stem.isdigit() or int(path.stem) < now-28*86400: continue
+        try:
+            st=path.stat(); record=timeline_observation(str(path),st.st_mtime_ns,st.st_size,item)
+            if record and record[1] <= now+300:
+                if intervals and record[0] < intervals[-1][1]:
+                    warnings.append('An overlapping comparison was excluded.'); continue
+                intervals.append(record)
+        except (OSError,ValueError,EOFError): warnings.append('An unreadable comparison was excluded.')
+    # Existing hourly buckets are faded weights, not a reconstruction of actual weekdays.
+    hourly=[]
+    path=state_dir/f'hours_{house}.txt'
+    if path.exists():
+        with path.open(encoding='utf-8-sig') as f:
+            for line in f:
+                parts=line.split()
+                if len(parts)>=49 and parts[0]==str(item):
+                    v=[float(x) for x in parts[1:49]]
+                    hourly=[{'hours':v[i], 'units':v[24+i]} for i in range(24)]; break
+    # Dated daily totals can show the weekday, but they have UTC day boundaries.
+    daily=[]
+    path=state_dir/f'sales_{house}.txt'
+    if path.exists():
+        with path.open(encoding='utf-8-sig') as f:
+            for line in f:
+                parts=line.split()
+                if len(parts)==4 and parts[0]==str(item) and int(parts[1])*86400 > now-8*86400:
+                    daily.append({'day':int(parts[1]),'hours':float(parts[2]),'units':float(parts[3])})
+    return dict(intervals=intervals, legacyHourly=hourly, legacyDaily=daily,
+                daysKept=28,warnings=sorted(set(warnings)))
 
 
 class Store:
@@ -365,6 +420,7 @@ class Store:
                     if len(fields)==5 and fields[0]!='t' and fields[1]==str(item):
                         companion_listings.append(dict(auctionID=fields[0],price=int(fields[2]),qty=int(fields[3]),band=fields[4]))
         return dict(item=next((r for r in data['rows'] if r['id']==item),None),history=points(db.get('history',{}).get(market,{}).get(item)),
+            timeline=sales_timeline(ADDON/'companion'/'state',house,item,time.time()),
             gameListings=listings, gameListingTime=db.get('listings',{}).get(market,{}).get('t'),
             companionListings=sorted(companion_listings,key=lambda r:r['price']), sales=points(db.get('sales',{}).get(market,{}).get(item)),
             hourly=nums(h.get('hi',{}).get(item) or h.get('hp'),','), hourlyScope='item' if item in h.get('hi',{}) else 'whole house',
@@ -390,7 +446,7 @@ class Handler(BaseHTTPRequestHandler):
                     else: self.send_error(404); return
                 payload=json.dumps(result,ensure_ascii=False,allow_nan=False).encode('utf-8'); content='application/json; charset=utf-8'
             else:
-                name={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css'}.get(parsed.path)
+                name={'/':'index.html','/index.html':'index.html','/app.js':'app.js','/style.css':'style.css','/sales-timeline.js':'sales-timeline.js'}.get(parsed.path)
                 if not name: self.send_error(404); return
                 payload=(HERE/name).read_bytes(); content=mimetypes.guess_type(name)[0] or 'text/plain'
                 content+='; charset=utf-8'

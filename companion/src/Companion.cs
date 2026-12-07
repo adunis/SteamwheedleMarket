@@ -361,11 +361,46 @@ namespace SteamwheedleCompanion
                 hr[hod] += gap; hr[24 + hod] += s;
             }
             h.All[hod] += gap; h.All[24 + hod] += total;
+            // Preserve the dated comparison for weekday/hour analysis in the local dashboard.
+            // Do not infer this link from the old daily totals or hour-of-day aggregates.
+            try { WriteSalesTimeline(h, prevT, curT, watched, sold); }
+            catch (Exception ex) { Log("sales timeline " + h.Id + ": " + ex.Message); }
             Log(string.Format(CultureInfo.InvariantCulture, "{0} {1}: {2:0.0}h compared, {3:0} units sold over {4} items ({5} reposts, {6} cancels, {7} may have expired skipped)",
                 h.Name, h.Id, gap, total, sold.Count, reposts, cancels, expiring));
         }
 
         // ---------- prices by hour of the day, and by day (for "when to buy" and "usual price")
+        internal void WriteSalesTimeline(House h, long prevT, long curT, HashSet<int> watched, Dictionary<int, double> sold)
+        {
+            if (curT <= prevT || curT - prevT > 10800) return;
+            string dir = System.IO.Path.Combine(State, "timeline_" + h.Id);
+            Directory.CreateDirectory(dir);
+            string target = System.IO.Path.Combine(dir, curT.ToString(CultureInfo.InvariantCulture) + ".gz");
+            // One immutable file per comparison; retries cannot duplicate the same snapshot.
+            if (!File.Exists(target))
+            {
+                string tmp = target + ".tmp";
+                using (var stream = File.Create(tmp))
+                using (var zip = new System.IO.Compression.GZipStream(stream, System.IO.Compression.CompressionMode.Compress))
+                using (var writer = new StreamWriter(zip, new UTF8Encoding(false)))
+                {
+                    writer.WriteLine("v1 " + prevT + " " + curT);
+                    foreach (int item in watched.OrderBy(x => x))
+                    {
+                        double units; sold.TryGetValue(item, out units);
+                        writer.WriteLine(item.ToString(CultureInfo.InvariantCulture) + " " + units.ToString("0.###", CultureInfo.InvariantCulture));
+                    }
+                }
+                File.Move(tmp, target);
+            }
+            long cutoff = curT - 28L * 86400;
+            foreach (string file in Directory.GetFiles(dir, "*.gz"))
+            {
+                long stamp;
+                if (long.TryParse(System.IO.Path.GetFileNameWithoutExtension(file), out stamp) && stamp < cutoff) File.Delete(file);
+            }
+        }
+
         void NotePrices(House h, Dictionary<long, Listing> cur, long curT)
         {
             int day = Day(curT);
