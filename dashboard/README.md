@@ -107,3 +107,36 @@ The rate averages the individual clock-hour rates equally; watched hours show th
 weighted evidence, not the length of one evening. Unknown items are excluded.
 Older undated buckets use Rome’s current offset and cannot distinguish historical DST.
 The filter is unavailable for In game only. Market demand is not your sale probability.
+
+### In-game sales timing
+
+The companion also exports the last 28 days of dated comparisons to
+`SteamwheedleMarket_Data/Data.lua`. In WoW, `/reload`, then click **Sales timing**
+in the auction-house title bar or the Market tab, or type `/swmtime`.
+Enter inclusive Rome dates (`YYYY-MM-DD`; blank means all retained dates),
+start/end hours (`18` to `24` for the evening), optional weekday, and minimum
+estimated units/hour. Click **Apply filters**. Select a ranked item to see all
+168 weekday/hour cells and the busiest supported three-hour window.
+
+The grid uses the selected date limits, always displaying the entire week;
+the item ranking additionally uses the chosen hours and weekday. Each selected
+clock hour needs at least 30 observed minutes. Rates average the clock-hour
+rates equally. Peak windows need at least one watched hour in each cell;
+repeat evidence requires at least two distinct dates per cell. Empty cells
+are unknown; dots mean observed zero sales. With little dated history,
+shorter hour ranges may be necessary. Historical aggregate hourly totals are
+not assigned invented dates. These are companion market estimates, not
+confirmed sales; own-auction exclusions remain unimplemented.
+
+Export schema `house.timing`: `v=1`, `zone="Europe/Rome"`, `latest` UTC seconds,
+`slots` containing `YYYYMMDD:weekday(1=Mon):hour:watchedHours:unitFraction;`,
+and `items[id]` containing `slotIndex:inferredUnits;`. Shared slot definitions
+avoid repeating dates for every item. Missing item records mean unobserved;
+zero records preserve observation coverage. UTC intervals split at hour
+boundaries before conversion with Windows' Rome timezone rules, preserving
+spring's missing hour and autumn's repeated hour. Only matched houses are
+exported when house mappings exist. WoW loads new exports only at login/reload.
+
+Validation: `companion/tests/run.ps1`, `python -m unittest discover -s tests`
+(the Lua tests require `lupa` and execute Lua 5.1). UI tests use mocked WoW
+widgets; final in-client appearance must be checked in WoW.

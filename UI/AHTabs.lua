@@ -1449,6 +1449,10 @@ local function Build()
     main:SetScript("OnClick", function() ns.SafeCall("main window", function() ns.UI:Toggle() end) end)
     ns.Widgets.Tip(main, ns.BRAND or "Steamwheedle Market", ns.Tr("Open or close the main window: your plan, recipes, materials, budget and ledger."))
     T.mainButton = main
+    local timing = ns.Widgets.Button(ah, 100, "Sales timing", function() ns.SalesTimingWindow.Show() end)
+    timing:SetPoint("RIGHT", main, "LEFT", -6, 0)
+    timing:SetFrameLevel(main:GetFrameLevel())
+    T.timingButton = timing
 
     -- the buttons beside the auction house that the tabs replace (main window, My auctions, sell
     -- panel) go away; Full Scan and Shopping run stay

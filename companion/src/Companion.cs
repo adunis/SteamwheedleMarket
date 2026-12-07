@@ -668,7 +668,9 @@ namespace SteamwheedleCompanion
                 try { if (Update(h)) updated++; }
                 catch (Exception ex) { Log(h.Name + " " + id + ": " + ex.Message); }
             }
-            if (updated > 0) { WriteAddon(); LastUpdate = DateTime.Now; }
+            // Re-export loaded snapshots on startup too, so new export fields do not have to
+            // wait for Blizzard to publish another snapshot after a companion upgrade.
+            if (updated > 0 || (LastUpdate == DateTime.MinValue && Houses.Values.Any(x => !x.Empty && x.SnapT > 0))) { WriteAddon(); LastUpdate = DateTime.Now; }
             Status = "last data " + (LastUpdate == DateTime.MinValue ? "none yet" : LastUpdate.ToString("HH:mm")) + ", " + Houses.Values.Count(x => !x.Empty && x.SnapT > 0) + " houses";
         }
 
@@ -718,6 +720,74 @@ namespace SteamwheedleCompanion
                 sb.Append(a[i] >= 0.5 ? (a[24 + i] / a[i]).ToString("0.###", CultureInfo.InvariantCulture) : "-1");
             }
             return sb.ToString();
+        }
+
+        // Shared interval segments keep the dated export compact: one Rome calendar conversion
+        // per comparison, with item-specific units and explicit zero observations.
+        internal static string RomeSegments(long start, long end)
+        {
+            var zone = TimeZoneInfo.FindSystemTimeZoneById("W. Europe Standard Time");
+            var epoch = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var sb = new StringBuilder();
+            for (long t = start; t < end; )
+            {
+                long next = Math.Min(end, (t / 3600 + 1) * 3600);
+                DateTime local = TimeZoneInfo.ConvertTimeFromUtc(epoch.AddSeconds(t), zone);
+                int weekday = ((int)local.DayOfWeek + 6) % 7 + 1;
+                sb.Append(local.ToString("yyyyMMdd", CultureInfo.InvariantCulture)).Append(':').Append(weekday).Append(':').Append(local.Hour).Append(':')
+                    .Append(((next - t) / 3600.0).ToString("0.########", CultureInfo.InvariantCulture)).Append(':')
+                    .Append(((next - t) / (double)(end - start)).ToString("0.########", CultureInfo.InvariantCulture)).Append(';');
+                t = next;
+            }
+            return sb.ToString();
+        }
+
+        internal string TimelineExport(int house, long now)
+        {
+            string dir = System.IO.Path.Combine(State, "timeline_" + house);
+            var slots = new List<string>();
+            var items = new SortedDictionary<int, StringBuilder>();
+            long latest = 0;
+            if (Directory.Exists(dir)) foreach (string path in Directory.GetFiles(dir, "*.gz").OrderBy(x => x))
+            {
+                long stamp;
+                if (!long.TryParse(System.IO.Path.GetFileNameWithoutExtension(path), out stamp) || stamp < now - 28L * 86400 || stamp > now + 300) continue;
+                try
+                {
+                    var records = new Dictionary<int, double>();
+                    long start, end;
+                    using (var file = File.OpenRead(path))
+                    using (var zip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress))
+                    using (var reader = new StreamReader(zip))
+                    {
+                        string[] header = (reader.ReadLine() ?? "").Split(' ');
+                        if (header.Length != 3 || header[0] != "v1" || !long.TryParse(header[1], out start) || !long.TryParse(header[2], out end)
+                            || end != stamp || end <= start || end - start > 10800 || start < latest) continue;
+                        string line;
+                        while ((line = reader.ReadLine()) != null)
+                        {
+                            string[] f = line.Split(' '); int id; double units;
+                            if (f.Length != 2 || !int.TryParse(f[0], out id) || id <= 0 || !double.TryParse(f[1], NumberStyles.Float, CultureInfo.InvariantCulture, out units)
+                                || double.IsNaN(units) || double.IsInfinity(units) || units < 0) throw new InvalidDataException("Invalid timeline record");
+                            records[id] = units;
+                        }
+                    }
+                    slots.Add(RomeSegments(start, end)); latest = end;
+                    foreach (var r in records)
+                    {
+                        StringBuilder value;
+                        if (!items.TryGetValue(r.Key, out value)) { value = new StringBuilder(); items[r.Key] = value; }
+                        value.Append(slots.Count).Append(':').Append(r.Value.ToString("0.###", CultureInfo.InvariantCulture)).Append(';');
+                    }
+                }
+                catch (Exception ex) { Log("Skipped timeline export record: " + ex.Message); }
+            }
+            var output = new StringBuilder("timing = { v=1, zone=\"Europe/Rome\", latest=");
+            output.Append(latest).Append(", slots={");
+            foreach (string slot in slots) output.Append('"').Append(slot).Append("\",");
+            output.Append("}, items={");
+            foreach (var item in items) output.Append('[').Append(item.Key).Append("]=\"").Append(item.Value).Append("\",");
+            return output.Append("} },\n").ToString();
         }
 
         // ---------- the data addon
@@ -799,6 +869,7 @@ namespace SteamwheedleCompanion
                 // (they'd make the file big for all twelve)
                 if (mine == null || mine.Contains(h.Id))
                 {
+                    sb.Append(TimelineExport(h.Id, now));
                     sb.Append("bt = {");
                     foreach (var kv in h.PriceHours)
                     {

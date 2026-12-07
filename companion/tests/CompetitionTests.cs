@@ -5,7 +5,14 @@ using SteamwheedleCompanion;
 class Test {
  static Listing L(int item,long price) {return new Listing {Item=item,Unit=price,Qty=1,Left=3};}
  static void Assert(bool b,string msg) {if(!b)throw new Exception(msg);}
+ static long Stamp(string value) {return (long)(DateTime.Parse(value,null,System.Globalization.DateTimeStyles.AdjustToUniversal|System.Globalization.DateTimeStyles.AssumeUniversal)-new DateTime(1970,1,1)).TotalSeconds;}
  static void Main() {
+ Assert(Collector.RomeSegments(Stamp("2026-12-06T22:30:00Z"),Stamp("2026-12-06T23:30:00Z"))=="20261206:7:23:0.5:0.5;20261207:1:0:0.5:0.5;","Rome midnight split");
+ string spring=Collector.RomeSegments(Stamp("2026-03-29T00:00:00Z"),Stamp("2026-03-29T03:00:00Z"));
+ Assert(spring.Contains(":7:1:") && spring.Contains(":7:3:") && !spring.Contains(":7:2:"),"spring DST skips 02");
+ string autumn=Collector.RomeSegments(Stamp("2026-10-25T00:00:00Z"),Stamp("2026-10-25T02:00:00Z"));
+ Assert(autumn=="20261025:7:2:1:0.5;20261025:7:2:1:0.5;","autumn repeats 02 with real exposure");
+
  var h=new House(); var prev=new Dictionary<long,Listing>{{1,L(10,100)},{2,L(20,200)},{3,L(30,300)}};
  var cur=new Dictionary<long,Listing>{{1,L(10,100)},{4,L(10,100)},{5,L(10,90)},{6,L(20,201)},{7,L(30,300)}};
  Collector.NoteCompetition(h,prev,cur,1800000000,1);
@@ -30,6 +37,9 @@ class Test {
    string recorded=reader.ReadToEnd();
    Assert(recorded.Contains("10 4") && recorded.Contains("20 0") && !recorded.Contains("10 99"),"dated timeline is atomic, includes zero sales and is idempotent");
  }
+ string exported=c.TimelineExport(113,timelineEnd);
+ Assert(exported.Contains("zone=\"Europe/Rome\"") && exported.Contains("[10]=\"1:4;\"") && exported.Contains("[20]=\"1:0;\""),"dated export preserves zeros and item identity");
+ Assert(!c.TimelineExport(113,timelineEnd+29*86400).Contains("[10]="),"export enforces retention");
  var loaded=new House {Id=113};
  typeof(Collector).GetMethod("LoadHouse",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c,new object[]{loaded});
  Assert(loaded.Competition[10][day][1]==1 && loaded.Competition[10][day][3]==1800003600 && loaded.Competition[10][day][4]==2 && loaded.Competition[10][day][7]==2,"persist roundtrip");

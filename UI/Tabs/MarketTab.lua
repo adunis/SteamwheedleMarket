@@ -105,7 +105,10 @@ function T:Create(p)
     self.rulesBtn:SetPoint("LEFT", self.houseBtn, "RIGHT", 12, 0)
     self.note = W.FS(p, "GameFontDisableSmall")
     self.note:SetPoint("TOPLEFT", 4, -26)
-    self.note:SetPoint("RIGHT", 0, 0)
+    self.note:SetPoint("RIGHT", -120, 0)
+    self.timingBtn = W.Button(p, 110, "Sales timing", function() ns.SalesTimingWindow.Show() end)
+    self.timingBtn:SetPoint("TOPRIGHT", 0, -24)
+    self.timingBtn:SetHeight(18)
 
     self.list = W.ListView(p, {
         { key = "name", title = ns.Tr("Item"), flex = true, justify = "LEFT", asc = true, sort = function(r) return ns.ItemName(r.id) end },

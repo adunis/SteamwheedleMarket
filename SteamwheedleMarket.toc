@@ -35,6 +35,7 @@ Core\Changelog.lua
 Market\AuctionHouseDetect.lua
 Market\CompanionData.lua
 Market\BlizzData.lua
+Market\SalesTiming.lua
 Market\LivePrices.lua
 Market\Prices.lua
 Market\PriceHistory.lua
@@ -144,6 +145,7 @@ UI\Tracker.lua
 UI\AuctionsWindow.lua
 UI\SellPanel.lua
 UI\BargainsWindow.lua
+UI\SalesTimingWindow.lua
 UI\ShoppingRun.lua
 UI\GoalWindow.lua
 # LOCAL MODIFICATION: GoldCraftForever's auction tools as tabs in the game's auction house window
