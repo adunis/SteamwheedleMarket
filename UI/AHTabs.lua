@@ -730,18 +730,38 @@ function T.ShowCraft(r)
     if peak then summary[#summary+1] = string.format("Peak: %02d:00-%02d:00 (local%s)",peak.from,peak.to,peak.whose=="house" and ", house" or "") end
     if deposit then summary[#summary+1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
     d.batch:SetText(table.concat(summary, "\n"))
-    local details = { "Cost and sale are per craft; sale is after AH cut." }
-    if b and b.none and not b.cooldown then details[#details+1] = "Batch checks allow for higher material prices and undercutting." end
-    if b and b.days then details[#details+1] = string.format("Batch sell-through: ~%.1f days",b.days) end
-    if arrivals then
-        if arrivals.refresh24 then details[#details+1] = string.format("Listing refresh / day: %.0f%%",arrivals.refresh24*100) end
-        details[#details+1] = string.format("Observed: %.0fh",arrivals.hours)
+    local details = { GOLD .. "PROFIT & BATCH|r",
+        "Profit uses today's material quotes; sale is after AH cut." }
+    if b and b.cooldown then
+        details[#details+1] = "No batch available: recipe is on cooldown."
+    elseif b and b.none then
+        details[#details+1] = b.short and "Not enough listed materials for a profitable batch."
+            or "No profitable batch after allowing for higher material prices and undercutting."
+        details[#details+1] = "A positive single-craft quote is not a batch recommendation."
+    elseif b and b.noRate then
+        details[#details+1] = "Batch size needs more sales observations."
+    elseif b and b.crafts then
+        details[#details+1] = string.format("Suggested: %d crafts; profit %s; cost %s.",b.crafts,Signed(b.profit or 0),Money(b.capital or 0))
+        if b.days then details[#details+1] = string.format("Estimated batch sell-through: %.1f days.",b.days) end
     end
-    if r.excl then details[#details+1] = string.format("Exclusivity: %d/100",r.excl) end
-    if r.market then details[#details+1] = "Supply: " .. (({under="Low",rare="Rare",over="High",common="Normal"})[r.market] or r.market) end
-    if deposit then details[#details+1] = "Cancelled/expired posts lose the deposit." end
-    details[#details+1] = "Sales estimated; own reposts included."
-    details[#details+1] = "Full weekday/hour view: Sales timing."
+    details[#details+1] = ""; details[#details+1] = GOLD .. "COMPETITION|r"
+    if arrivals then
+        details[#details+1] = string.format("%s listings; %.1f new/reposts per hour.",tostring(arrivals.listings or "?"),arrivals.perHour)
+        if arrivals.refresh24 then details[#details+1] = string.format("Daily arrivals equal %.1fx the current listings.",arrivals.refresh24) end
+        details[#details+1] = string.format("Based on %.0f watched hours; includes your posts.",arrivals.hours)
+    else details[#details+1] = "Waiting for listing comparisons." end
+    if r.market then details[#details+1] = "Supply: " .. (({under="Low",rare="Rare",over="High",common="Normal"})[r.market] or r.market) .. "." end
+    if r.excl then details[#details+1] = string.format("Exclusivity: %d/100 (recipe, skill, materials, listings).",r.excl) end
+    details[#details+1] = ""; details[#details+1] = GOLD .. "TIMING & DEPOSIT|r"
+    if interval then details[#details+1] = "Check price every " .. (interval.text or Hours(interval.hours)) .. "; cancel only if needed." end
+    if peak then details[#details+1] = string.format("Busiest: %02d:00-%02d:00 local; %.1fx usual pace%s.",peak.from,peak.to,peak.times,peak.whose=="house" and " (whole house)" or "") end
+    if deposit then
+        details[#details+1] = "24h deposit: " .. (estimated and "~" or "") .. Money(deposit) .. " per unit; refunded on sale."
+        local cost = interval and ns.RepostCost and ns.RepostCost(e.outputID,e.sellAt,interval.hours,1)
+        if cost and cost.lost then details[#details+1] = string.format("If cancelled every check: %d/day, %s lost per unit.",cost.cancels,Money(cost.lost)) end
+    end
+    details[#details+1] = "Sales are estimates, not your personal sale chance."
+    details[#details+1] = "Sales timing opens the weekday/hour heatmap."
     local crafts = b and b.crafts and math.max(1,b.crafts) or 1
     local lines = { GOLD .. string.format("MATERIALS - %d craft%s",crafts,crafts==1 and "" or "s") .. "|r" }
     for _,line in ipairs(e.lines or {}) do
