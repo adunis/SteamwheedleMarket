@@ -507,15 +507,30 @@ local function BuildCraft(page)
     d.who = W.FS(d, "GameFontHighlightSmall")
     d.who:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -2)
     d.who:SetPoint("RIGHT", -8, 0)
-    d.batch = W.FS(d, "GameFontHighlightSmall")
-    d.batch:SetPoint("TOPLEFT", 8, -42)
+    d.help = W.Button(d, 64, "Details", function() end, "Craft details", function() return d.detailsText or "Select a recipe." end)
+    d.help:SetPoint("TOPRIGHT", -8, -28)
+    d.scroll = CreateFrame("ScrollFrame", nil, d, "UIPanelScrollFrameTemplate")
+    d.scroll:SetPoint("TOPLEFT", 8, -56)
+    d.scroll:SetPoint("BOTTOMRIGHT", -28, 38)
+    d.body = CreateFrame("Frame", nil, d.scroll)
+    d.body:SetSize(250, 1)
+    d.scroll:SetScrollChild(d.body)
+    d.batch = W.FS(d.body, "GameFontHighlightSmall")
+    d.batch:SetPoint("TOPLEFT", 0, 0)
     d.batch:SetPoint("RIGHT", -8, 0)
     d.batch:SetWordWrap(true)
-    d.mats = W.FS(d, "GameFontHighlightSmall")
+    d.mats = W.FS(d.body, "GameFontHighlightSmall")
     d.mats:SetPoint("TOPLEFT", d.batch, "BOTTOMLEFT", 0, -8)
     d.mats:SetPoint("RIGHT", -8, 0)
     d.mats:SetJustifyV("TOP")
     d.mats:SetWordWrap(true)
+    function d:LayoutContent()
+        self.body:SetWidth(math.max(80, self.scroll:GetWidth()))
+        self.batch:SetHeight(self.batch:GetStringHeight())
+        self.mats:SetHeight(self.mats:GetStringHeight())
+        self.body:SetHeight(self.batch:GetHeight() + self.mats:GetHeight() + 16)
+    end
+    d.scroll:SetScript("OnSizeChanged", function() d:LayoutContent() end)
     d.shop = W.Button(d, 140, ns.Tr("Shop for materials"), function() if d.campFeature then ns.Camp.ShopSession(d.campFeature) elseif d.row then T.ShopFor(d.row) end end, ns.Tr("Shop for materials"),
         ns.Tr("Makes a shopping list of this recipe's auction house materials, each with the most it may cost before the craft stops paying, and searches it."))
     d.shop:SetPoint("BOTTOMLEFT", 8, 8)
@@ -544,6 +559,7 @@ function T.ShowCamp(feature)
     local d = page and page.detail
     if not (d and ns.Camp) then return end
     d.row, d.campFeature = nil, feature
+    d.help:Hide(); d.detailsText = nil
     T.craftSel = nil
     page.list:DrawRows()
     d.empty:Hide(); d.shop:Show(); d.hist:Hide()
@@ -559,6 +575,7 @@ function T.ShowCamp(feature)
     lines[#lines + 1] = ""
     lines[#lines + 1] = string.format(ns.Tr("Materials cost about %s. Buy them before you place it: \"Shop for materials\" searches them all."), ns.MoneyShort(s.cost))
     d.mats:SetText(table.concat(lines, "\n"))
+    d:LayoutContent(); d.scroll:SetVerticalScroll(0)
 end
 
 -- LOCAL MODIFICATION (2026-12-04): with "Use this character's gold as budget" on, the detail says
@@ -671,6 +688,7 @@ function T.ShowCraft(r)
     local d = page and page.detail
     if not d then return end
     d.row, d.campFeature = r, nil
+    d.help:Show()
     d.empty:Hide(); d.shop:Show(); d.hist:Show()
     local e = r.e
     d.icon:SetTexture(e.outputID and ns.ItemIcon(e.outputID) or 134400)
@@ -703,27 +721,39 @@ function T.ShowCraft(r)
     if r.repostText then speed = speed .. "\n|cffffbb66" .. r.repostText .. "|r" end
     if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
     if r.gap then speed = speed .. "\n|cffff9933" .. ns.BlizzData.GapText(r.gap) .. "|r" end
-    d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
-    local crafts = b and b.crafts or 1
+    local details = { (text or "") .. speed .. (cdLine or ""), table.concat(excl, "\n") }
+    local batch = not b and "Batch: unknown" or b.noRate and "Batch: learning" or b.cooldown and "On cooldown"
+        or b.none and "Batch: not profitable" or string.format("Craft %d", b.crafts or 1)
+    local summary = { GOLD .. batch .. "|r", "Profit / craft: " .. Signed(e.profitBuy or 0) }
+    if r.perDay then summary[#summary + 1] = string.format("Demand: ~%.0f units/day", r.perDay) end
+    local interval = e.outputID and e.sellAt and ns.BlizzData and ns.BlizzData.Repost(e.outputID, ns.MarketKey(e.sellAt))
+    if interval then summary[#summary + 1] = "Check price: " .. (interval.text or Hours(interval.hours)) end
+    local deposit, estimated
+    if e.outputID and e.sellAt and ns.DepositUnit then deposit, estimated = ns.DepositUnit(e.outputID, e.sellAt) end
+    if deposit then summary[#summary + 1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
+    d.batch:SetText(table.concat(summary, "\n\n"))
+    local crafts = b and b.crafts and math.max(1, b.crafts) or 1
     local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
     for _, line in ipairs(e.lines or {}) do
         local m = line.m
         local from = m.buyFrom == "Craft" and ns.Tr("craft it") or (m.buyFrom == "Vendor" and ns.Tr("vendor") or (m.buyFrom and ns.Tr(m.buyFrom) or "?"))
         local max = m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" and MaxFor(e, line)
-        lines[#lines + 1] = string.format("%dx %s  %s %s%s", line.qty * crafts, ns.ItemName(m.itemID) or "?",
-            m.buyUnit and Money(m.buyUnit) or GRAY .. "?|r", GRAY .. from .. "|r",
-            max and (GRAY .. "  " .. ns.Tr("max ") .. "|r" .. Money(max)) or "")
+        lines[#lines + 1] = string.format("%dx %s", line.qty * crafts, ns.ItemName(m.itemID) or "?")
+        details[#details + 1] = string.format("%s: %s (%s)%s", ns.ItemName(m.itemID) or "?",
+            m.buyUnit and Money(m.buyUnit) or "?", from, max and ("; max " .. Money(max)) or "")
         -- LOCAL MODIFICATION (2026-12-05): when it's usually cheapest (Blizzard's hourly data)
         if ns.BlizzData and m.buyFrom and m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" then
             local bt = ns.BlizzData.BuyTimeText(m.itemID, ns.MarketKey(m.buyFrom))
-            if bt then lines[#lines + 1] = "    |cff66bbff" .. bt .. "|r" end
+            if bt then details[#details + 1] = bt end
         end
     end
     lines[#lines + 1] = ""
-    lines[#lines + 1] = string.format(ns.Tr("Sells for %s (%s), profit %s each."), e.sale and Money(e.sale) or "?", ns.Tr(e.sellAt or "?"), Signed(e.profitBuy or 0))
+    lines[#lines + 1] = "Sale / craft: " .. (e.sale and Money(e.sale) or "?")
     local ok, extra = pcall(BudgetLines, r)
-    if ok and extra then for _, l in ipairs(extra) do lines[#lines + 1] = l end end
+    if ok and extra then for _, l in ipairs(extra) do details[#details + 1] = l end end
+    d.detailsText = table.concat(details, "\n")
     d.mats:SetText(table.concat(lines, "\n"))
+    d:LayoutContent(); d.scroll:SetVerticalScroll(0)
 end
 ns.Listen("BUDGET_GOLD_CHANGED", function()
     local d = T.craftPage and T.craftPage.detail
