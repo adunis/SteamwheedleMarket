@@ -106,7 +106,7 @@ function T:Create(p)
     self.note = W.FS(p, "GameFontDisableSmall")
     self.note:SetPoint("TOPLEFT", 4, -26)
     self.note:SetPoint("RIGHT", -120, 0)
-    self.timingBtn = W.Button(p, 110, "Sales timing", function() ns.SalesTimingWindow.Show() end)
+    self.timingBtn = W.Button(p, 110, "Sales timing", function() ns.SalesTimingWindow.Show(T.selected, s.marketHouse) end)
     self.timingBtn:SetPoint("TOPRIGHT", 0, -24)
     self.timingBtn:SetHeight(18)
 

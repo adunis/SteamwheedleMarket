@@ -124,6 +124,10 @@ local function BuildForm(page, left)
     d.name:SetPoint("RIGHT", -10, 0)
     d.sub = W.FS(d, "GameFontHighlightSmall")
     d.sub:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -2)
+    d.timing = W.Button(d, 104, "Sales timing", function()
+        if d.item then ns.SalesTimingWindow.Show(d.item, ns.currentHouse) end
+    end)
+    d.timing:SetPoint("TOPRIGHT", -8, -26)
 
     local function Label(text, x, y)
         local fs = W.FS(d, "GameFontHighlightSmall")
@@ -509,6 +513,11 @@ local function BuildCraft(page)
     d.who:SetPoint("RIGHT", -8, 0)
     d.help = W.Button(d, 64, "Details", function() end, "Craft details", function() return d.detailsText or "Select a recipe." end)
     d.help:SetPoint("TOPRIGHT", -8, -28)
+    d.timing = W.Button(d, 104, "Sales timing", function()
+        if d.row and d.row.e.outputID then ns.SalesTimingWindow.Show(d.row.e.outputID, d.row.e.sellAt) end
+    end)
+    d.timing:SetPoint("RIGHT", d.help, "LEFT", -6, 0)
+    d.timing:Hide()
     d.scroll = CreateFrame("ScrollFrame", nil, d, "UIPanelScrollFrameTemplate")
     d.scroll:SetPoint("TOPLEFT", 8, -56)
     d.scroll:SetPoint("BOTTOMRIGHT", -28, 38)
@@ -559,7 +568,7 @@ function T.ShowCamp(feature)
     local d = page and page.detail
     if not (d and ns.Camp) then return end
     d.row, d.campFeature = nil, feature
-    d.help:Hide(); d.detailsText = nil
+    d.help:Hide(); d.timing:Hide(); d.detailsText = nil
     T.craftSel = nil
     page.list:DrawRows()
     d.empty:Hide(); d.shop:Show(); d.hist:Hide()
@@ -633,9 +642,14 @@ local function BudgetLines(r)
     local e = r.e
     if not (e.lines and #e.lines > 0) then return nil end
     local budget, here = B.SpendableAll()
-    -- how many to look at: the suggested batch, or a few when none pays; never more than your
-    -- cooldowns allow
-    local limit = (r.batchInfo and r.batchInfo.crafts and r.batchInfo.crafts > 0) and r.batchInfo.crafts or 5
+    -- An affordability example must not masquerade as a recommended batch.
+    if not (r.batchInfo and r.batchInfo.crafts and r.batchInfo.crafts > 0) then
+        local reason = r.batchInfo and r.batchInfo.cooldown and "On cooldown"
+            or r.batchInfo and r.batchInfo.none and "No profitable batch"
+            or "Batch size: learning"
+        return { "", "Budget: " .. Money(budget), reason }
+    end
+    local limit = r.batchInfo.crafts
     local ready = ns.Cooldowns and ns.Cooldowns.Charges and ns.Cooldowns.Charges(r.id, nil, true)
     if ready then limit = math.min(limit, ready) end
     local best, bestSrc, bestCost
@@ -644,7 +658,7 @@ local function BudgetLines(r)
         if not complete or cost > budget then break end
         best, bestSrc, bestCost = n, src, cost
     end
-    local L = { "", GOLD .. string.format(ns.Tr("With your budget (%s):"), Money(budget)) .. "|r" }
+    local L = { "", GOLD .. "Available: " .. Money(budget) .. "|r" }
     if ready == 0 then
         L[#L + 1] = GRAY .. ns.Tr("On cooldown for this character.") .. "|r"
         return L
@@ -656,8 +670,8 @@ local function BudgetLines(r)
         return L
     end
     local gold = (e.sale or 0) * best
-    L[#L + 1] = string.format(ns.Tr("Craft %d%s: spend %s, sells for about %s."), best,
-        best == limit and (r.batchInfo and r.batchInfo.crafts == best and GRAY .. ns.Tr(" (the suggested batch)") .. "|r" or "") or "",
+    L[#L + 1] = string.format(ns.Tr("%d crafts%s: cost %s / sale %s"), best,
+        best == limit and (r.batchInfo and r.batchInfo.crafts == best and GRAY .. ns.Tr(" recommended") .. "|r" or "") or "",
         Money(bestCost), Money(gold))
     local bagsL, bankL, mailL, wbL, buyL = {}, {}, {}, {}, {}
     for _, s2 in ipairs(bestSrc) do
@@ -689,70 +703,62 @@ function T.ShowCraft(r)
     if not d then return end
     d.row, d.campFeature = r, nil
     d.help:Show()
+    d.timing:SetShown(r.e.outputID ~= nil and r.e.sellAt ~= "Vendor")
     d.empty:Hide(); d.shop:Show(); d.hist:Show()
     local e = r.e
     d.icon:SetTexture(e.outputID and ns.ItemIcon(e.outputID) or 134400)
     d.name:SetText((e.name or "?") .. GRAY .. "  " .. ns.Tr(r.prof or "") .. "|r")
     local who = ns.WhoKnows(r.id) or {}
     d.who:SetText(#who > 0 and (GRAY .. ns.Tr("Known by ") .. "|r" .. table.concat(who, ", ")) or "")
-    local PT = ns.ProfTags
     local b = r.batchInfo
-    local text = PT and PT.BatchText(b) or ""
-    local excl = PT and PT.ExclLines(e) or {}
-    -- LOCAL MODIFICATION: the cooldown and how many are ready
-    local cdLine = ns.Cooldowns and ns.Cooldowns.Describe(r.id)
-    if cdLine then
-        local ready, within = ns.Cooldowns.Charges(r.id, 2 * 86400)
-        cdLine = "\n" .. GRAY .. cdLine .. string.format(ns.Tr("; %d ready now, %d in the next 2 days"), ready or 0, within or 0) .. "|r"
-    end
-    -- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
-    local speed = ""
-    if r.gpd then
-        local fmt = r.own and ns.Tr("Yours sell in about %s. Gold back: %s a day")
-            or (r.trust == "high" and ns.Tr("One sells in about %s (reliable: Blizzard's hourly data). Gold back: %s a day"))
-            or (r.trust == "medium" and ns.Tr("One sells in about %s (Blizzard's hourly data). Gold back: %s a day"))
-            or ns.Tr("One sells in about ~%s (rough). Gold back: %s a day")
-        speed = "\n" .. string.format(fmt, Hours(r.unitHours), Signed(r.gpd))
-            .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
-    end
-    if r.depositText then speed = speed .. "\n" .. r.depositText end
-    if r.pressureText then speed = speed .. "\n" .. r.pressureText end
-    if r.newListingsText then speed = speed .. "\n" .. r.newListingsText end
-    if r.repostText then speed = speed .. "\n|cffffbb66" .. r.repostText .. "|r" end
-    if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
-    if r.gap then speed = speed .. "\n|cffff9933" .. ns.BlizzData.GapText(r.gap) .. "|r" end
-    local details = { (text or "") .. speed .. (cdLine or ""), table.concat(excl, "\n") }
-    local batch = not b and "Batch: unknown" or b.noRate and "Batch: learning" or b.cooldown and "On cooldown"
-        or b.none and "Batch: not profitable" or string.format("Craft %d", b.crafts or 1)
-    local summary = { GOLD .. batch .. "|r", "Profit / craft: " .. Signed(e.profitBuy or 0) }
-    if r.perDay then summary[#summary + 1] = string.format("Demand: ~%.0f units/day", r.perDay) end
-    local interval = e.outputID and e.sellAt and ns.BlizzData and ns.BlizzData.Repost(e.outputID, ns.MarketKey(e.sellAt))
-    if interval then summary[#summary + 1] = "Check price: " .. (interval.text or Hours(interval.hours)) end
+    local batch = not b and "Unknown" or b.noRate and "Learning" or b.cooldown and "On cooldown"
+        or b.none and "No profitable batch" or string.format("%d crafts", b.crafts or 1)
+    local market = e.outputID and e.sellAt and e.sellAt ~= "Vendor" and ns.MarketKey(e.sellAt)
+    local B = ns.BlizzData
+    local interval = market and B and B.Repost(e.outputID, market)
+    local arrivals = market and B and B.NewListings(e.outputID, market)
+    local peak = market and B and B.BestHours(e.outputID, market)
     local deposit, estimated
     if e.outputID and e.sellAt and ns.DepositUnit then deposit, estimated = ns.DepositUnit(e.outputID, e.sellAt) end
-    if deposit then summary[#summary + 1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
-    d.batch:SetText(table.concat(summary, "\n\n"))
-    local crafts = b and b.crafts and math.max(1, b.crafts) or 1
-    local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
-    for _, line in ipairs(e.lines or {}) do
-        local m = line.m
-        local from = m.buyFrom == "Craft" and ns.Tr("craft it") or (m.buyFrom == "Vendor" and ns.Tr("vendor") or (m.buyFrom and ns.Tr(m.buyFrom) or "?"))
-        local max = m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" and MaxFor(e, line)
-        lines[#lines + 1] = string.format("%dx %s", line.qty * crafts, ns.ItemName(m.itemID) or "?")
-        details[#details + 1] = string.format("%s: %s (%s)%s", ns.ItemName(m.itemID) or "?",
-            m.buyUnit and Money(m.buyUnit) or "?", from, max and ("; max " .. Money(max)) or "")
-        -- LOCAL MODIFICATION (2026-12-05): when it's usually cheapest (Blizzard's hourly data)
-        if ns.BlizzData and m.buyFrom and m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" then
-            local bt = ns.BlizzData.BuyTimeText(m.itemID, ns.MarketKey(m.buyFrom))
-            if bt then details[#details + 1] = bt end
-        end
+    local summary = { GOLD .. "CRAFT" .. "|r", "Batch: " .. batch,
+        "Cost: " .. (e.costBuy and Money(e.costBuy) or "?") .. "   Sale: " .. (e.sale and Money(e.sale) or "?"),
+        "Profit / craft: " .. (e.profitBuy and Signed(e.profitBuy) or "?"),
+        "", GOLD .. "MARKET" .. "|r" }
+    summary[#summary+1] = "Demand: " .. (r.perDay and string.format("~%.0f/day",r.perDay) or "Learning")
+    if arrivals then summary[#summary+1] = string.format("Listings: %s   New/reposts: %.1f/h",tostring(arrivals.listings or "?"),arrivals.perHour) end
+    if interval then summary[#summary+1] = "Check price: " .. (interval.text or Hours(interval.hours)) end
+    if peak then summary[#summary+1] = string.format("Peak: %02d:00-%02d:00 (local%s)",peak.from,peak.to,peak.whose=="house" and ", house" or "") end
+    if deposit then summary[#summary+1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
+    d.batch:SetText(table.concat(summary, "\n"))
+    local details = { "Cost and sale are per craft; sale is after AH cut." }
+    if b and b.none and not b.cooldown then details[#details+1] = "Batch checks allow for higher material prices and undercutting." end
+    if b and b.days then details[#details+1] = string.format("Batch sell-through: ~%.1f days",b.days) end
+    if arrivals then
+        if arrivals.refresh24 then details[#details+1] = string.format("Listing refresh / day: %.0f%%",arrivals.refresh24*100) end
+        details[#details+1] = string.format("Observed: %.0fh",arrivals.hours)
     end
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = "Sale / craft: " .. (e.sale and Money(e.sale) or "?")
-    local ok, extra = pcall(BudgetLines, r)
-    if ok and extra then for _, l in ipairs(extra) do details[#details + 1] = l end end
-    d.detailsText = table.concat(details, "\n")
-    d.mats:SetText(table.concat(lines, "\n"))
+    if r.excl then details[#details+1] = string.format("Exclusivity: %d/100",r.excl) end
+    if r.market then details[#details+1] = "Supply: " .. (({under="Low",rare="Rare",over="High",common="Normal"})[r.market] or r.market) end
+    if deposit then details[#details+1] = "Cancelled/expired posts lose the deposit." end
+    details[#details+1] = "Sales estimated; own reposts included."
+    details[#details+1] = "Full weekday/hour view: Sales timing."
+    local crafts = b and b.crafts and math.max(1,b.crafts) or 1
+    local lines = { GOLD .. string.format("MATERIALS - %d craft%s",crafts,crafts==1 and "" or "s") .. "|r" }
+    for _,line in ipairs(e.lines or {}) do
+        local m=line.m
+        local from = m.buyFrom=="Craft" and "Craft" or m.buyFrom=="Vendor" and "Vendor" or m.buyFrom or "?"
+        lines[#lines+1] = string.format("%dx %s",line.qty*crafts,ns.ItemName(m.itemID) or "?")
+        lines[#lines+1] = GRAY .. "  " .. from .. " |r" .. (m.buyUnit and Money(m.buyUnit*line.qty*crafts) or "?") .. GRAY .. " total|r"
+    end
+    local ok,extra=pcall(BudgetLines,r)
+    if ok and extra then
+        lines[#lines+1]="";lines[#lines+1]=GOLD.."BUDGET|r"
+        -- Only the balance and recommendation belong in the compact card.
+        if extra[2] then lines[#lines+1]=extra[2] end
+        if extra[3] then lines[#lines+1]=extra[3] end
+    end
+    d.detailsText=table.concat(details,"\n")
+    d.mats:SetText(table.concat(lines,"\n"))
     d:LayoutContent(); d.scroll:SetVerticalScroll(0)
 end
 ns.Listen("BUDGET_GOLD_CHANGED", function()

@@ -37,7 +37,7 @@ local function Build()
         W.PopupMenu(btn,items)
     end)
     T.dayButton:SetPoint("LEFT",T.houseButton,"RIGHT",10,0)
-    local apply=W.Button(f,100,"Apply filters",function() T.Draw() end)
+    local apply=W.Button(f,100,"Apply filters",function() T.requestedItem=nil; T.Draw() end)
     apply:SetPoint("LEFT",T.dayButton,"RIGHT",10,0)
     Label("Dates: YYYY-MM-DD; blank = all retained dates (28 days). Overnight hour ranges work.",14,-112)
     T.note=Label("",14,-132);T.note:SetWidth(910);T.note:SetWordWrap(true);T.note:SetHeight(38);T.note:SetJustifyV("TOP")
@@ -50,7 +50,7 @@ local function Build()
         isSelected=function(r)return T.selected==r.id end,
         onClick=function(r)T.selected=r.id;T.list:DrawRows();T.DrawGrid()end,
         emptyText=function()return "No matches with enough dated observations. Try wider dates or a lower minimum."end,
-        fill=function(row,r)row.cols.name:SetText(ns.ItemName(r.id));row.cols.rate:SetText(string.format("%.2f",r.rate));row.cols.hours:SetText(string.format("%.1f",r.hours))end,
+        fill=function(row,r)row.cols.name:SetText(ns.ItemName(r.id));row.cols.rate:SetText(r.rate and string.format("%.2f",r.rate) or "Learning");row.cols.hours:SetText(string.format("%.1f",r.hours))end,
     })
     T.list:SetPoint("TOPLEFT",14,-176);T.list:SetPoint("TOPRIGHT",-14,-176);T.list:SetHeight(180)
     T.title=Label("Select an item for its whole-week heatmap",14,-365)
@@ -98,7 +98,7 @@ function T.Draw()
     T.generation=T.generation+1;local generation=T.generation
     local from,err=S.Date(T.from:GetText());local to,err2=S.Date(T.to:GetText())
     local a,b,minimum=tonumber(T.start:GetText()),tonumber(T.finish:GetText()),tonumber(T.minimum:GetText())
-    T.selected=nil;T.measure=nil;T.list:SetItems({})
+    T.selected=T.requestedItem;T.measure=nil;T.list:SetItems({})
     T.timing={items={}};T.slots={};T.hourStart=0;T.hourEnd=24;T.DrawGrid()
     if err or err2 or (from and to and from>to) then T.note:SetText(err or err2 or "From date must be on or before To date.");return end
     if not a or not b or a%1~=0 or b%1~=0 or a<0 or a>23 or b<0 or b>24 or a==b or not minimum or minimum<0 then
@@ -118,25 +118,35 @@ function T.Draw()
         local last=math.min(index+39,#ids)
         for j=index,last do
             local id=ids[j]
-            if query=="" or tostring(id):find(query,1,true) or ns.ItemName(id):lower():find(query,1,true) then
+            if query=="" or (tonumber(query) and id==tonumber(query)) or (not tonumber(query) and ns.ItemName(id):lower():find(query,1,true)) then
                 local m=S.Measure(timing.items[id],T.slots,a,b,T.weekday)
-                if m.rate and m.rate>=minimum then rows[#rows+1]={id=id,rate=m.rate,hours=m.hours} end
+                if (m.rate and m.rate>=minimum) or id==T.requestedItem then rows[#rows+1]={id=id,rate=m.rate,hours=m.hours} end
             end
         end
         index=last+1
         T.note:SetText(string.format("Reading dated history: %d / %d items...",last,#ids))
         if index<=#ids then C_Timer.After(0,Step);return end
         T.list:SetItems(rows)
-        local best;for _,r in ipairs(rows) do if not best or r.rate>best.rate then best=r end end
-        T.selected=best and best.id;T.DrawGrid()
+        local best;for _,r in ipairs(rows) do if not best or (r.rate or -1)>(best.rate or -1) then best=r end end
+        T.selected=T.requestedItem or (best and best.id);T.DrawGrid()
         T.note:SetText(string.format("%d matches. Each chosen hour needs 30+ observed minutes; ranked by average hourly rate. %s",#rows,
             time()-(timing.latest or 0)>21600 and "History is stale (over 6h); update companion and /reload." or "History current as of the loaded companion snapshot."))
+        if T.requestedItem then T.note:SetText(timing.items[T.requestedItem]
+            and "Item view: all retained dates. Unobserved cells are blank; rates need more history. Apply filters to rank matches."
+            or "No dated observations for this item yet. Update companion data, then /reload.") end
     end
     Step()
 end
 
-function T.Show()
+function T.Show(itemID, house)
     if not T.frame then Build() end
+    T.requestedItem=tonumber(itemID)
+    if T.requestedItem then
+        T.search:SetText(tostring(T.requestedItem))
+        T.from:SetText("");T.to:SetText("");T.start:SetText("0");T.finish:SetText("24");T.minimum:SetText("0")
+        T.weekday=nil;T.dayButton:SetText("All weekdays")
+        if house=="Alliance" or house=="Horde" or house=="Neutral" then T.house=house;T.houseButton:SetText(house) end
+    end
     T.frame:Show();T.Draw()
 end
 SLASH_STEAMWHEEDLETIMING1="/swmtime"

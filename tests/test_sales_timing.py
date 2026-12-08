@@ -87,6 +87,12 @@ class TimingTests(unittest.TestCase):
         assert(#T.list.items==1 and T.selected==42 and T.measure.rate==5)
         T.from:SetText("2026-12-08");T.Draw();assert(#T.list.items==0)
         T.from:SetText("2026-02-30");T.Draw();assert(T.note.text:find("does not exist"))
+        T.Show(42,"Alliance")
+        assert(T.selected==42 and T.search:GetText()=="42" and T.house=="Alliance")
+        assert(#T.list.items==1 and T.list.items[1].rate==nil)
+        assert(T.measure.cells[19].units==5 and T.from:GetText()=="")
+        T.Show(999,"Horde")
+        assert(T.selected==999 and #T.list.items==0 and T.note.text:find("No dated observations"))
         ''')
 
 
