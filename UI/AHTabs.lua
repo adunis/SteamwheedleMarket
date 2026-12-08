@@ -454,40 +454,25 @@ local function BuildCraft(page)
             row.cols.roi:SetText(r.roi and ((r.roi >= 0.5 and GREEN or (r.roi >= 0.15 and "|cffffffff" or GRAY)) .. Pct(r.roi) .. "|r") or GRAY .. "-|r")
             row.cols.excl:SetText(ns.ProfTags and ns.ProfTags.ExclText(r.e) or "")
         end,
-        onClick = function(r) T.craftSel = r.id; list:DrawRows(); T.ShowCraft(r) end,
-        -- LOCAL MODIFICATION (2026-12-03): the item it makes, as the game shows it, with what it earns
+        onClick = function(r) GameTooltip:Hide(); T.craftSel = r.id; list:DrawRows(); T.ShowCraft(r) end,
+        -- Compact row preview; SetItemByID would append the full global item analysis.
         onEnter = function(row, r)
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            local ok = r.e.outputID and pcall(GameTooltip.SetItemByID, GameTooltip, r.e.outputID)
-            if not ok then GameTooltip:AddLine(r.e.name or "?", 1, 0.82, 0) end
-            GameTooltip:AddLine(" ")
-            if r.e.profitBuy then GameTooltip:AddDoubleLine(ns.Tr("Profit each"), Signed(r.e.profitBuy), 1, 0.82, 0, 1, 1, 1) end
-            if r.e.sale then GameTooltip:AddDoubleLine(ns.Tr("Sells for (after the cut)"), Money(r.e.sale), 1, 0.82, 0, 1, 1, 1) end
-            if r.perDay then GameTooltip:AddDoubleLine(ns.Tr("Sells a day"), r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay), 1, 0.82, 0, 1, 1, 1) end
-            if r.batch then GameTooltip:AddDoubleLine(ns.Tr("Batch now"), string.format("%d: %s", r.batch.crafts, Signed(r.batch.profit)), 1, 0.82, 0, 1, 1, 1) end
-            if r.own then
-                GameTooltip:AddDoubleLine(ns.Tr("Yours sell in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                GameTooltip:AddLine(string.format(ns.Tr("from your own auctions: %d sold in %d sales, posting to sale"), r.own.units, r.own.sales), 0.6, 0.6, 0.6)
-            elseif r.unitHours and r.trust then
-                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                local label = ({ high = ns.Tr("|cff4cd137reliable|r"), medium = ns.Tr("|cffffffffreasonably sure|r"), low = ns.Tr("|cff8c8c8crough, not much data yet|r") })[r.trust]
-                GameTooltip:AddLine(string.format(ns.Tr("Blizzard's hourly data: %s (%s)"), label, r.trustWhy or ""), 0.6, 0.6, 0.6, true)
-            elseif r.unitHours then
-                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), "~" .. Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine(r.e.name or "?", 1, 0.82, 0)
+            local function Line(label, value)
+                GameTooltip:AddDoubleLine(label, value, .8, .8, .8, 1, 1, 1)
             end
-            if r.depositText then GameTooltip:AddLine(r.depositText, 1, 0.8, 0.4, true) end
-            if r.pressureText then GameTooltip:AddLine(r.pressureText, 0.7, 0.9, 0.8, true) end
-            if r.newListingsText then GameTooltip:AddLine(r.newListingsText, 0.7, 0.9, 0.8, true) end
-            if r.repostText then GameTooltip:AddLine(r.repostText, 1, 0.7, 0.3, true) end
-            if r.bestText then GameTooltip:AddLine(r.bestText, 0.4, 0.75, 1, true) end
-            if r.gap then GameTooltip:AddLine(ns.BlizzData.GapText(r.gap), 1, 0.6, 0.2, true) end
-            if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
-            if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
-            if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
-            local cd = ns.Cooldowns and ns.Cooldowns.Describe(r.id)
-            if cd then GameTooltip:AddLine(cd, 0.6, 0.6, 0.6) end
-            GameTooltip:AddLine(ns.Tr("Click: materials and who can craft it"), 0.5, 0.5, 0.5)
+            if r.e.costBuy then Line("Cost / craft", Money(r.e.costBuy)) end
+            if r.e.sale then Line("Sale after cut", Money(r.e.sale)) end
+            if r.e.profitBuy then Line("Profit / craft", Signed(r.e.profitBuy)) end
+            if r.perDay then Line("Estimated demand", string.format("%.1f units/day", r.perDay)) end
+            local b = r.batchInfo
+            if b then Line("Suggested batch", b.cooldown and "On cooldown" or b.none and "Not profitable"
+                or b.crafts and (tostring(b.crafts) .. " crafts") or "Learning") end
+            if r.own and r.unitHours then Line("Your sale time", Hours(r.unitHours)) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Click for materials, Details and Sales timing.", .6, .6, .6, true)
             GameTooltip:Show()
         end,
         emptyText = function() return ns.Tr("Nothing to show. Scan the auction house for today's prices, or loosen a filter. Recipes appear once you've opened each profession on your characters.") end,
