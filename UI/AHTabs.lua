@@ -1169,7 +1169,7 @@ local function BuildZonePicker(page)
     z:SetFrameLevel(page.box:GetFrameLevel() + 20)
     local bg = z:CreateTexture(nil, "BACKGROUND", nil, -1)
     bg:SetAllPoints()
-    bg:SetColorTexture(0.06, 0.05, 0.04, 0.97)
+    bg:SetColorTexture(0.06, 0.05, 0.04, 1)
     z:EnableMouse(true)
     local function Set(on) st.zoneFilter = on or nil end
     local all = W.Button(z, 110, ns.Tr("All zones"), function() Set(false); T.FillZones() end,
@@ -1186,8 +1186,8 @@ local function BuildZonePicker(page)
     local done = W.Button(z, 80, ns.Tr("Done"), function() T.ToggleZones() end)
     done:SetPoint("TOPRIGHT", -8, -6)
     z.hint = W.FS(z, "GameFontDisableSmall", "LEFT")
-    z.hint:SetPoint("LEFT", none, "RIGHT", 10, 0)
-    z.hint:SetPoint("RIGHT", done, "LEFT", -8, 0)
+    z.hint:SetPoint("TOPLEFT", 12, -32)
+    z.hint:SetPoint("RIGHT", -12, 0)
     z.checks = {}
     local zones = ns.WritInvest.Zones()
     local perCol = math.ceil(#zones / 4)
@@ -1195,13 +1195,17 @@ local function BuildZonePicker(page)
     for i, info in ipairs(zones) do
         col = math.floor((i - 1) / perCol)
         row = (i - 1) % perCol
-        local c = W.Check(z, info.name, function() return st.zoneFilter and st.zones and st.zones[info.map] end, function(v)
+        local c = W.Check(z, info.name, function() return not st.zoneFilter or (st.zones and st.zones[info.map]) end, function(v)
             st.zones = st.zones or {}
-            if not st.zoneFilter then st.zones = {}; Set(true) end
+            if not st.zoneFilter then
+                st.zones = {}
+                for _, zone in ipairs(zones) do st.zones[zone.map] = true end
+                Set(true)
+            end
             st.zones[info.map] = v or nil
             T.FillZones()
         end, info.name, info.continent)
-        c:SetPoint("TOPLEFT", 8 + col * 188, -34 - row * 20)
+        c:SetPoint("TOPLEFT", 8 + col * 188, -52 - row * 20)
         z.checks[#z.checks + 1] = c
     end
     z:Hide()
@@ -1214,7 +1218,7 @@ function T.FillZones()
     if not z then return end
     for _, c in ipairs(z.checks) do c:Refresh() end
     local st = PlanState()
-    z.hint:SetText(st.zoneFilter and T.ZonesText() or ns.Tr("All zones count. Tick zones to plan only with those."))
+    z.hint:SetText(st.zoneFilter and T.ZonesText() or ns.Tr("All zones selected. Untick zones to exclude them, or choose None to start empty."))
     page.zonesBtn:SetText(T.ZonesText() .. " " .. ns.Arrow("down"))
 end
 
@@ -1226,6 +1230,11 @@ function T.ToggleZones()
         page.zones:Hide()
         T.RunPlan()
     else
+        -- ScrollFrame edit text can render above sibling frames on this client.
+        -- Replace the result view while choosing zones instead of painting over it.
+        page.out:Hide()
+        page.shop:SetEnabled(false)
+        page.pin:SetEnabled(false)
         page.zones:Show()
         T.FillZones()
     end
@@ -1234,6 +1243,8 @@ end
 function T.RunPlan()
     local page = T.investPage
     if not page then return end
+    if page.zones then page.zones:Hide() end
+    page.out:Show()
     local st = PlanState()
     page.gold:SetQuietly(tostring(st.gold)); page.mins:SetQuietly(tostring(st.minutes))
     page.focus:SetText(ns.Tr(FOCUS_TEXT[st.focus]))
