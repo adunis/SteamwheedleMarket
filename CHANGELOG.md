@@ -1,3 +1,9 @@
+## 0.30.0-beta.1 — 2026-12-09
+
+- Possible fix for blocked bait/item use in the custom bags; needs in-game confirmation.
+- Stock-aware craft limits, Rome selling windows, clearer tooltips and item Sales timing links.
+- Ready-to-install ZIP with companion and local dashboard, without personal data.
+
 # GoldCraftForever changelog
 
 Newest first, last 10 versions. The same list is in-game: the ! button in the window, or /gcf changelog.

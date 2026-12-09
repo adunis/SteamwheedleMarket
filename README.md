@@ -41,6 +41,15 @@ shows which Blizzard auction house was matched to each of yours.
 
 ## Install
 
+Download the ZIP attached to the [latest releases](https://github.com/adunis/SteamwheedleMarket/releases)
+(use the **SteamwheedleMarket-…zip** asset, not GitHub's source archive).
+Extract it into `World of Warcraft\_forever_\Interface\AddOns` so that
+`AddOns\SteamwheedleMarket\SteamwheedleMarket.toc` exists, then restart WoW.
+For updates, replace addon files and keep your own `companion/settings.ini`.
+The ZIP includes the optional companion and dashboard; it contains no scans or API keys.
+Beta releases need in-game testing, especially item use in the custom bags.
+
+
 Copy this folder to `World of Warcraft\_forever_\Interface\AddOns\SteamwheedleMarket`.
 
 ## Local auction dashboard and competition tracking

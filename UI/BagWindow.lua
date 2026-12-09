@@ -134,8 +134,9 @@ local function NewWin(cfg)
             proxy:SetFrameLevel(base + 3)
             self.proxies[bag] = proxy
         end
-        b = CreateFrame("ItemButton", ("%s%d_%d"):format(cfg.name, bag + 10, slot), proxy, "ContainerFrameItemButtonTemplate")
+        b = CreateFrame("ItemButton", ("%s%d_%d"):format(cfg.name, bag + 10, slot), proxy, ns.SecureBagItems.Template)
         b:SetID(slot)
+        ns.SecureBagItems.Configure(b, bag, slot)
         b:SetSize(SIZE, SIZE)
         b:SetFrameLevel(base + 6)
         b.gcfValue = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

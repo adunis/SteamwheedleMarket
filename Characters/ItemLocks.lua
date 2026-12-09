@@ -147,7 +147,8 @@ local function Decorate(btn, bag, slot)
         btn.gcfLock:SetTexture(LOCK_ICON)
         btn.gcfLock:SetSize(14, 14)
         btn.gcfLock:SetPoint("TOPRIGHT", -1, -1)
-        btn:HookScript("OnClick", function(self, mouse)
+        btn:HookScript("OnClick", function(self, mouse, down)
+            if down then return end -- secure bag slots register both phases; toggle once
             if mouse == "LeftButton" and IsAltKeyDown() and S().altClickLock then
                 ns.SafeCall("lock", function()
                     local b, s = self.gcfWhere()

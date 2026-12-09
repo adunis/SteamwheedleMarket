@@ -4,6 +4,11 @@
 local _, ns = ...
 
 ns.CHANGELOG = {
+    { version = "0.30.0-beta.1", date = "2026-12-09", changes = {
+        "Custom bags: use a secure right-click action for consumables and equipment. Possible fix for blocked bait use; live testing still needed.",
+        "Crafting: conservative stock-aware batch limits and item-specific Rome selling windows, with clearer tooltips and direct Sales timing links.",
+        "Downloadable release ZIP includes the addon folder, companion and local dashboard. No personal data or API credentials included.",
+    } },
     { version = "0.29.0", date = "2026-11-26", changes = {
         "Gold goal planner: Home › Goal planner (or /swm target 500g): type how much gold you want on your account. It shows how to get there (sell what you hold, then today's plan each day) and about how many days it takes, as a range, from what's been measured: your real net gold a day and how much of your plans you finish.",
         "Buy-up-to prices: the shopping list has an Up to column: the most each material is still worth paying before a queued craft stops keeping its margin. Red when today's price is already over it. The shopping run and the tracker show it too.",

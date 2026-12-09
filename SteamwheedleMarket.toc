@@ -8,7 +8,7 @@
 ## Notes-ptBR: O que realmente vende no WoW Forever, nas três casas de leilões, e um plano diário do que comprar, fabricar e anunciar.
 ## Notes-ruRU: Что действительно продаётся в WoW Forever на всех трёх аукционах, и план на день: что купить, создать и выставить.
 ## Author: zlee
-## Version: 0.29.0
+## Version: 0.30.0-beta.1
 ## IconTexture: Interface\AddOns\SteamwheedleMarket\Media\icon
 ## X-Curse-Project-ID: 1808068
 ## X-Website: https://spawnframe.dev/goldcraft/
@@ -120,6 +120,7 @@ UI\Tooltip.lua
 UI\TrainerTooltip.lua
 UI\MainWindow.lua
 UI\Inbox.lua
+UI\SecureBagItems.lua
 UI\BagWindow.lua
 UI\BagBadges.lua
 UI\RecipeDetail.lua
