@@ -468,9 +468,15 @@ local function BuildCraft(page)
             if r.e.profitBuy then Line("Profit / craft", Signed(r.e.profitBuy)) end
             if r.perDay then Line("Estimated demand", string.format("%.1f units/day", r.perDay)) end
             local b = r.batchInfo
-            if b then Line("Suggested batch", b.cooldown and "On cooldown" or b.none and "Not profitable"
+            if b then Line("Suggested batch", b.cooldown and "On cooldown" or b.stockLimit and "0 - stock cap" or b.none and "Not profitable"
                 or b.crafts and (tostring(b.crafts) .. " crafts") or "Learning") end
             if r.own and r.unitHours then Line("Your sale time", Hours(r.unitHours)) end
+            local market=r.e.outputID and r.e.sellAt and r.e.sellAt~="Vendor" and ns.MarketKey(r.e.sellAt)
+            local window=market and ns.SalesTiming.SellWindow(r.e.outputID,market)
+            local check=market and ns.BlizzData.Repost(r.e.outputID,market)
+            Line("Sell window",window and window.text or "Learning")
+            Line("Check undercuts",check and (check.text or Hours(check.hours)) or "Learning")
+            if b and b.allowance then Line("Daily stock cap",tostring(b.allowance.target).." units") end
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Click for materials, Details and Sales timing.", .6, .6, .6, true)
             GameTooltip:Show()
@@ -630,6 +636,7 @@ local function BudgetLines(r)
     -- An affordability example must not masquerade as a recommended batch.
     if not (r.batchInfo and r.batchInfo.crafts and r.batchInfo.crafts > 0) then
         local reason = r.batchInfo and r.batchInfo.cooldown and "On cooldown"
+            or r.batchInfo and r.batchInfo.stockLimit and "Craft 0: daily stock cap reached"
             or r.batchInfo and r.batchInfo.none and "No profitable batch"
             or "Batch size: learning"
         return { "", "Budget: " .. Money(budget), reason }
@@ -697,12 +704,12 @@ function T.ShowCraft(r)
     d.who:SetText(#who > 0 and (GRAY .. ns.Tr("Known by ") .. "|r" .. table.concat(who, ", ")) or "")
     local b = r.batchInfo
     local batch = not b and "Unknown" or b.noRate and "Learning" or b.cooldown and "On cooldown"
-        or b.none and "No profitable batch" or string.format("%d crafts", b.crafts or 1)
+        or b.stockLimit and "Craft 0 - daily stock cap" or b.none and "No profitable batch" or string.format("%d crafts (%d units)", b.crafts or 1, b.units or (b.crafts or 1)*e.qty)
     local market = e.outputID and e.sellAt and e.sellAt ~= "Vendor" and ns.MarketKey(e.sellAt)
     local B = ns.BlizzData
     local interval = market and B and B.Repost(e.outputID, market)
     local arrivals = market and B and B.NewListings(e.outputID, market)
-    local peak = market and B and B.BestHours(e.outputID, market)
+    local peak = market and ns.SalesTiming and ns.SalesTiming.SellWindow(e.outputID, market)
     local deposit, estimated
     if e.outputID and e.sellAt and ns.DepositUnit then deposit, estimated = ns.DepositUnit(e.outputID, e.sellAt) end
     local summary = { GOLD .. "CRAFT" .. "|r", "Batch: " .. batch,
@@ -711,14 +718,22 @@ function T.ShowCraft(r)
         "", GOLD .. "MARKET" .. "|r" }
     summary[#summary+1] = "Demand: " .. (r.perDay and string.format("~%.0f/day",r.perDay) or "Learning")
     if arrivals then summary[#summary+1] = string.format("Listings: %s   New/reposts: %.1f/h",tostring(arrivals.listings or "?"),arrivals.perHour) end
-    if interval then summary[#summary+1] = "Check price: " .. (interval.text or Hours(interval.hours)) end
-    if peak then summary[#summary+1] = string.format("Peak: %02d:00-%02d:00 (local%s)",peak.from,peak.to,peak.whose=="house" and ", house" or "") end
+    summary[#summary+1] = "Sell window: " .. (peak and peak.text or "Learning")
+    summary[#summary+1] = interval and ("Check undercuts: " .. (interval.text or Hours(interval.hours))) or "Check undercuts: learning"
+    summary[#summary+1] = "Repost only if undercut; check deposit."
+    if b and b.allowance then
+        local a=b.allowance
+        summary[#summary+1] = string.format("24h cap: %d units; already own %d + posted %d",a.target,a.owned,a.posted)
+        summary[#summary+1] = string.format("Post cap: %d more units; restock after sales.",math.max(0,a.target-a.posted))
+    end
     if deposit then summary[#summary+1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
     d.batch:SetText(table.concat(summary, "\n"))
     local details = { GOLD .. "PROFIT & BATCH|r",
         "Profit uses today's material quotes; sale is after AH cut." }
     if b and b.cooldown then
         details[#details+1] = "No batch available: recipe is on cooldown."
+    elseif b and b.stockLimit then
+        details[#details+1] = "Craft 0: existing stock or low demand fills the daily cap."
     elseif b and b.none then
         details[#details+1] = b.short and "Not enough listed materials for a profitable batch."
             or "No profitable batch after allowing for higher material prices and undercutting."
@@ -728,6 +743,16 @@ function T.ShowCraft(r)
     elseif b and b.crafts then
         details[#details+1] = string.format("Suggested: %d crafts; profit %s; cost %s.",b.crafts,Signed(b.profit or 0),Money(b.capital or 0))
         if b.days then details[#details+1] = string.format("Estimated batch sell-through: %.1f days.",b.days) end
+    end
+    if b and b.allowance then
+        local a=b.allowance
+        details[#details+1]=string.format("Planning cap: %.0f%% of one day's demand (%d units).",a.share*100,a.target)
+        details[#details+1]=string.format("Less %d owned + %d recently recorded on AH = %d units room.",a.owned,a.posted,a.room)
+        if a.busy then details[#details+1]="Cap reduced: frequent new listings/reposts." end
+        if a.crowded then details[#details+1]="Cap reduced: at least two days of market supply." end
+        details[#details+1]="Uses saved account stock and AH records up to 30 minutes old."
+        if a.stale then details[#details+1]="Older AH records excluded: refresh My auctions." end
+        details[#details+1]="A cautious limit, not a predicted share. Recheck after sales."
     end
     details[#details+1] = ""; details[#details+1] = GOLD .. "COMPETITION|r"
     if arrivals then
@@ -739,7 +764,12 @@ function T.ShowCraft(r)
     if r.excl then details[#details+1] = string.format("Exclusivity: %d/100 (recipe, skill, materials, listings).",r.excl) end
     details[#details+1] = ""; details[#details+1] = GOLD .. "TIMING & DEPOSIT|r"
     if interval then details[#details+1] = "Check price every " .. (interval.text or Hours(interval.hours)) .. "; cancel only if needed." end
-    if peak then details[#details+1] = string.format("Busiest: %02d:00-%02d:00 local; %.1fx usual pace%s.",peak.from,peak.to,peak.times,peak.whose=="house" and " (whole house)" or "") end
+    if peak then
+        details[#details+1]="Best observed window: "..peak.text
+        if not peak.stale then details[#details+1]="List near the start; inspect your price before cancelling." end
+        if peak.early then details[#details+1]="Early weekday evidence; not yet repeated across weeks." end
+        if peak.legacy then details[#details+1]="All weekdays combined; older buckets use Rome's current offset." end
+    end
     if deposit then
         details[#details+1] = "24h deposit: " .. (estimated and "~" or "") .. Money(deposit) .. " per unit; refunded on sale."
         local cost = interval and ns.RepostCost and ns.RepostCost(e.outputID,e.sellAt,interval.hours,1)

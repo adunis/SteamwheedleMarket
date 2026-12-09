@@ -140,3 +140,26 @@ exported when house mappings exist. WoW loads new exports only at login/reload.
 Validation: `companion/tests/run.ps1`, `python -m unittest discover -s tests`
 (the Lua tests require `lupa` and execute Lua 5.1). UI tests use mocked WoW
 widgets; final in-client appearance must be checked in WoW.
+
+### Cautious crafting recommendations
+
+The in-game batch planner uses a one-day inventory target: 20% of estimated daily
+market sales, halved for listing refresh of at least 100%/day, and halved again
+when current listed supply covers at least two days of demand. This is a chosen
+planning policy, not an observed personal sales share or guaranteed sale rate.
+Saved account bags, bank, mail and warband stock are subtracted, along with
+unexpired auction rows recorded within 30 minutes at the selected house (IDs
+deduplicated). Older auction records are excluded and flagged. Keep inventory
+and My auctions current; saved stock can be incomplete or stale.
+
+Only whole crafts fitting the remaining unit allowance are considered; there
+is no forced one-craft minimum. Profit, material-depth and cooldown limits still
+apply. Zero due to the stock cap is distinguished from unprofitable production.
+The post cap is the unit target less recently recorded listings; sell existing
+stock first, then recalculate. Budget affordability remains shown separately.
+
+Crafting hover/details use item-specific Rome selling windows: dated weekday
+peaks when supported, otherwise the older all-weekdays hourly profile in Rome's
+current offset. No whole-house fallback. Data older than six hours is marked
+stale. Repost guidance is an undercut-check interval, not an instruction to
+cancel on every check; the Details tooltip shows the potential deposit cost.

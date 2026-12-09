@@ -82,3 +82,51 @@ function S.Peak(best)
     return string.format("%s %02d:00 - %s %02d:00 (%.2f units/h)%s", S.days[math.floor(i/24)+1], i%24,
         S.days[math.floor(finish/24)+1],finish%24,best.rate,best.repeated and "" or " - early evidence")
 end
+
+function S.RomeOffset(now)
+    local y=date("!*t",now).year
+    local days=ns.Time.DaysFromCivil
+    local function LastSunday(month)
+        local last=days(y,month,31)
+        return (last-(last+4)%7)*86400+3600
+    end
+    return now>=LastSunday(3) and now<LastSunday(10) and 2 or 1
+end
+
+local windowCache={}
+function S.SellWindow(itemID,market)
+    if not itemID or not market then return nil end
+    local house=ns.BlizzData and ns.BlizzData.HouseFor(market)
+    if not house then return nil end
+    local now=time()
+    if now-(house.t or 0)>21600 then return {text="Update companion data",stale=true} end
+    local offset=S.RomeOffset(now)
+    local timing=house.timing
+    local key=tostring(house)..":"..tostring(house.t)..":"..itemID..":"..tostring(timing and timing.latest)..":"..offset
+    if windowCache[key] then return windowCache[key] end
+    local result
+    if timing and now-(timing.latest or 0)<=21600 and timing.items and timing.items[itemID] then
+        local m=S.Measure(timing.items[itemID],S.Prepare(timing),0,24)
+        if m.best then
+            local i=m.best.index-1;local finish=(i+3)%168
+            result={text=string.format("%s %02d:00-%s %02d:00 Rome",S.days[math.floor(i/24)+1],i%24,S.days[math.floor(finish/24)+1],finish%24),
+                early=not m.best.repeated,weekly=true,rate=m.best.rate}
+        end
+    end
+    -- Older item-only hourly rates have no dates. Never substitute whole-house demand.
+    if not result then
+        local rates={}
+        for value in tostring(house.hi and house.hi[itemID] or ""):gmatch("[^,]+") do rates[#rates+1]=tonumber(value) end
+        if #rates==24 then
+            local seen=0;for _,v in ipairs(rates) do if v>=0 then seen=seen+1 end end
+            local best,start
+            if seen>=12 then for h=0,23 do
+                local a,b,c=rates[h+1],rates[(h+1)%24+1],rates[(h+2)%24+1]
+                if a>=0 and b>=0 and c>=0 and a+b+c>0 and (not best or a+b+c>best) then best=a+b+c;start=h end
+            end end
+            if start then result={text=string.format("%02d:00-%02d:00 Rome",(start+offset)%24,(start+offset+3)%24),legacy=true,rate=best/3} end
+        end
+    end
+    if result then windowCache[key]=result end
+    return result
+end
