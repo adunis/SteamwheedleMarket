@@ -54,10 +54,25 @@ class Test {
  h.SnapT=(long)(DateTime.UtcNow-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds;
  h.Now=cur; h.Faction="Horde"; h.Name="Test house";
  Collector.NoteCompetition(h,prev,cur,h.SnapT,1);
+ long expectedStamp=h.SnapT;
+ typeof(Collector).GetMethod("SaveHouse",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c,new object[]{h});
+ h.Auctions=cur; h.AuctionsT=DateTime.UtcNow.AddHours(-1); h.CommoditiesT=DateTime.UtcNow;
+ h.Commodities=new Dictionary<long,Listing>{{9,L(90,900)}};
+ c.SavePart(h,false); c.SavePart(h,true);
+ Collector.ReleaseHouse(h);
+ Assert(h.Now.Count==0 && h.Stats.Count==0 && h.Hours.Count==0 && h.Competition.Count==0 && h.Auctions.Count==0 && h.Commodities.Count==0,"release all large collections");
+ c.LoadPart(h,false); c.LoadPart(h,true);
+ Assert(h.Auctions.Count==cur.Count && h.Commodities[9].Item==90 && h.CommoditiesT>h.AuctionsT,"independent endpoint caches survive unloading");
+ Collector.ReleaseHouse(h);
  c.Houses[h.Id]=h;
  typeof(Collector).GetMethod("WriteAddon",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(c,new object[]{});
  string output=System.IO.File.ReadAllText(System.IO.Path.Combine(c.DataDir,"Data.lua"));
- Assert(output.Contains("rp = {") && output.Contains("[10]=\"90:90:3:"+h.SnapT+":3\""),"export includes actual listing counts");
+ Assert(output.Contains("rp = {") && output.Contains("[10]=\"90:90:3:"+expectedStamp+":3\""),"export includes actual listing counts");
+ Assert(h.Now.Count==0 && h.Hours.Count==0 && h.Stats.Count==0,"export unloads house");
+ var missing=new House {Id=999, AuctionsT=DateTime.UtcNow};
+ c.LoadPart(missing,false);
+ Assert(missing.AuctionsT==DateTime.MinValue,"missing endpoint forces full fetch rather than false empty 304");
+ MemoryTests.Run();
  Console.WriteLine("C# competition tests passed: batches, arrivals, reposts, persistence, legacy migration, retention and Lua export.");
  }
 }

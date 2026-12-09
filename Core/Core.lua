@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 ns.ADDON = ADDON -- LOCAL MODIFICATION: the folder name, for checks that used to spell out "GoldCraftForever"
 
-ns.VERSION = "0.30.0-beta.1"
+ns.VERSION = "0.30.0-beta.2"
 ns.SCHEMA = 3
 ns.HOUSES = { "Alliance", "Horde", "Neutral" }
 ns.SHORT = { Alliance = "A", Horde = "H", Neutral = "N", Vendor = "V" }

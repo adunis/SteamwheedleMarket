@@ -4,6 +4,10 @@
 local _, ns = ...
 
 ns.CHANGELOG = {
+    { version = "0.30.0-beta.2", date = "2026-12-09", changes = {
+        "Companion memory: process and unload one auction house at a time; stream the data addon export and release temporary data before sleeping.",
+        "Cache both auction feeds on disk so staggered updates, unchanged downloads and restarts preserve complete comparisons. Existing history is retained.",
+    } },
     { version = "0.30.0-beta.1", date = "2026-12-09", changes = {
         "Custom bags: use a secure right-click action for consumables and equipment. Possible fix for blocked bait use; live testing still needed.",
         "Crafting: conservative stock-aware batch limits and item-specific Rome selling windows, with clearer tooltips and direct Sales timing links.",

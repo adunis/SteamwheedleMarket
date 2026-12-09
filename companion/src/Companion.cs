@@ -101,7 +101,7 @@ namespace SteamwheedleCompanion
         }
 
         // GET a path; null when it hasn't changed since `since` (304). lastModified: the snapshot's time.
-        public object Get(string path, DateTime since, out DateTime lastModified)
+        public virtual object Get(string path, DateTime since, out DateTime lastModified)
         {
             Token();
             string url = Host + path + (path.Contains("?") ? "&" : "?") + "namespace=" + Ns + "&locale=en_GB";
@@ -166,7 +166,7 @@ namespace SteamwheedleCompanion
         public int PriceFadeDay;
         // Per item/day: hours observed, intervals with new competitive auction IDs, comparisons, latest time.
         public Dictionary<int, Dictionary<int, double[]>> Competition = new Dictionary<int, Dictionary<int, double[]>>();
-        public bool Empty;
+        public bool Empty, RequiresCommodities;
     }
 
     // ------------------------------------------------------------------ the work
@@ -181,7 +181,7 @@ namespace SteamwheedleCompanion
         public DateTime LastUpdate = DateTime.MinValue;
         const int KeepDays = 7;
 
-        public Collector(string dir)
+        public Collector(string dir, Api source = null)
         {
             Dir = dir;
             AddOns = System.IO.Path.GetFullPath(System.IO.Path.Combine(dir, "..", ".."));
@@ -189,7 +189,7 @@ namespace SteamwheedleCompanion
             DataDir = System.IO.Path.Combine(AddOns, "SteamwheedleMarket_Data");
             Directory.CreateDirectory(State);
             Set = Settings.Load(System.IO.Path.Combine(dir, "settings.ini"));
-            api = new Api(Set);
+            api = source ?? new Api(Set);
         }
 
         public void Log(string msg)
@@ -521,6 +521,51 @@ namespace SteamwheedleCompanion
             return a;
         }
 
+        // Endpoint caches keep independently published halves across unloads/restarts.
+        string PartFile(int id, bool commodities) { return Path.Combine(State, "part_" + id + (commodities ? "_commodities.txt" : "_auctions.txt")); }
+        internal void SavePart(House h, bool commodities)
+        {
+            var data = commodities ? h.Commodities : h.Auctions;
+            string path = PartFile(h.Id, commodities), tmp = path + ".tmp";
+            using (var writer = new StreamWriter(tmp, false, new UTF8Encoding(false)))
+            {
+                writer.WriteLine("t " + Unix(commodities ? h.CommoditiesT : h.AuctionsT));
+                foreach (var kv in data) writer.WriteLine(kv.Key + " " + kv.Value.Item + " " + kv.Value.Unit + " " + kv.Value.Qty + " " + kv.Value.Left);
+            }
+            if (File.Exists(path)) File.Replace(tmp, path, null); else File.Move(tmp, path);
+        }
+        internal void LoadPart(House h, bool commodities)
+        {
+            var data = new Dictionary<long, Listing>();
+            DateTime stamp = DateTime.MinValue;
+            string path = PartFile(h.Id, commodities);
+            try
+            {
+                if (File.Exists(path)) foreach (string line in File.ReadLines(path))
+                {
+                    var f = line.Split(SP);
+                    if (f[0] == "t") stamp = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(long.Parse(f[1]));
+                    else if (f.Length == 5) data.Add(long.Parse(f[0]), new Listing { Item = int.Parse(f[1]), Unit = long.Parse(f[2]), Qty = int.Parse(f[3]), Left = byte.Parse(f[4]) });
+                    else throw new InvalidDataException("Invalid endpoint cache");
+                }
+            }
+            catch (Exception ex) { Log("Reloading endpoint " + h.Id + ": " + ex.Message); data.Clear(); stamp = DateTime.MinValue; }
+            // Old installations have only a combined snapshot. Fetch each half once;
+            // never treat a 304 as an empty half or compare a partial snapshot.
+            if (commodities) { h.Commodities = data; h.CommoditiesT = stamp; }
+            else { h.Auctions = data; h.AuctionsT = stamp; }
+        }
+        internal static void ReleaseHouse(House h)
+        {
+            h.Now = new Dictionary<long, Listing>();
+            h.Auctions = new Dictionary<long, Listing>(); h.Commodities = new Dictionary<long, Listing>();
+            h.Stats = new Dictionary<int, Dictionary<int, double[]>>();
+            h.Hours = new Dictionary<int, double[]>(); h.All = new double[48];
+            h.PriceHours = new Dictionary<int, double[]>();
+            h.Daily = new Dictionary<int, Dictionary<int, double[]>>();
+            h.Competition = new Dictionary<int, Dictionary<int, double[]>>();
+        }
+
         void SaveHouse(House h)
         {
             var sb = new StringBuilder();
@@ -556,6 +601,8 @@ namespace SteamwheedleCompanion
 
         void LoadHouse(House h)
         {
+            ReleaseHouse(h);
+            h.SnapT = 0; h.AuctionsT = h.CommoditiesT = DateTime.MinValue;
             try
             {
                 if (File.Exists(SnapFile(h.Id)))
@@ -662,11 +709,17 @@ namespace SteamwheedleCompanion
                     h.Name = hd.ContainsKey("name") ? Convert.ToString(hd["name"]) : ("House " + id);
                     h.Faction = FactionOf(h.Name);
                     Houses[id] = h;
-                    LoadHouse(h);
                 }
                 if (h.Empty) continue;
-                try { if (Update(h)) updated++; }
+                try
+                {
+                    LoadHouse(h);
+                    h.RequiresCommodities = h.CommoditiesT > DateTime.MinValue;
+                    LoadPart(h, false); LoadPart(h, true);
+                    if (Update(h)) updated++;
+                }
                 catch (Exception ex) { Log(h.Name + " " + id + ": " + ex.Message); }
+                finally { ReleaseHouse(h); GC.Collect(); }
             }
             // Re-export loaded snapshots on startup too, so new export fields do not have to
             // wait for Blizzard to publish another snapshot after a companion upgrade.
@@ -674,23 +727,34 @@ namespace SteamwheedleCompanion
             Status = "last data " + (LastUpdate == DateTime.MinValue ? "none yet" : LastUpdate.ToString("HH:mm")) + ", " + Houses.Values.Count(x => !x.Empty && x.SnapT > 0) + " houses";
         }
 
+        void FetchPart(House h, bool commodities)
+        {
+            DateTime stamp;
+            var root = api.Get(commodities ? api.CommoditiesPath(h.Id) : api.HousePath(h.Id), commodities ? h.CommoditiesT : h.AuctionsT, out stamp);
+            if (root == null) return;
+            var dict = root as Dictionary<string, object>;
+            if (dict == null || !dict.ContainsKey("auctions"))
+            {
+                if (!commodities) { h.Empty = true; Log(h.Name + " " + h.Id + ": empty, skipped"); return; }
+                throw new InvalidDataException("Missing commodities auctions field");
+            }
+            var parsed = ParseList(root, commodities);
+            if (commodities) { h.Commodities = parsed; h.CommoditiesT = stamp; }
+            else { h.Auctions = parsed; h.AuctionsT = stamp; }
+            SavePart(h, commodities);
+        }
+
         bool Update(House h)
         {
-            DateTime at, ct;
-            var a = api.Get(api.HousePath(h.Id), h.AuctionsT, out at);
-            var aDict = a as Dictionary<string, object>;
-            if (a != null && (aDict == null || !aDict.ContainsKey("auctions")))
-            {
-                h.Empty = true;   // a house with no auctions field (some are unused)
-                Log(h.Name + " " + h.Id + ": empty, skipped");
-                return false;
-            }
-            object c = null;
-            try { c = api.Get(api.CommoditiesPath(h.Id), h.CommoditiesT, out ct); }
-            catch (Exception ex) { Log(h.Name + " " + h.Id + " commodities: " + ex.Message); ct = h.CommoditiesT; }
-            if (a == null && c == null) return false;   // nothing new
-            if (a != null) { h.Auctions = ParseList(a, false); h.AuctionsT = at; }
-            if (c != null) { h.Commodities = ParseList(c, true); h.CommoditiesT = ct; }
+            FetchPart(h, false);
+            if (h.Empty) return false;
+            // Parsing expands JSON substantially. Drop the first response graph before
+            // downloading the other feed instead of keeping both graphs alive together.
+            GC.Collect();
+            bool commoditiesFailed = false;
+            try { FetchPart(h, true); }
+            catch (Exception ex) { Log(h.Name + " " + h.Id + " commodities: " + ex.Message); commoditiesFailed = true; }
+            if (h.AuctionsT == DateTime.MinValue || (commoditiesFailed && h.RequiresCommodities)) return false;
             // the two halves of a snapshot come out at about the same time: wait for both
             if (Math.Abs((h.AuctionsT - h.CommoditiesT).TotalMinutes) > 30 && h.CommoditiesT > DateTime.MinValue) return false;
             var cur = new Dictionary<long, Listing>(h.Auctions);
@@ -796,106 +860,117 @@ namespace SteamwheedleCompanion
             Directory.CreateDirectory(DataDir);
             WriteAtomic(System.IO.Path.Combine(DataDir, "SteamwheedleMarket_Data.toc"),
                 "## Interface: 16001\r\n## Title: Steamwheedle Market Data\r\n## Notes: Hourly auction house data from Blizzard, written by the Steamwheedle Market Data companion. Read by Steamwheedle Market.\r\n## Author: Steamwheedle Market Data companion\r\n\r\nData.lua\r\n");
-            var sb = new StringBuilder();
-            long now = Unix(DateTime.UtcNow);
-            int today = Day(now);
-            sb.Append("-- Written by the Steamwheedle Market Data companion. Don't edit: it's rewritten every hour.\n");
-            sb.Append("SteamwheedleMarketData = { v = 1, made = ").Append(now).Append(", region = \"").Append(Set.Region).Append("\", ruleset = ").Append(Set.Ruleset).Append(", houses = {\n");
-            var mine = MyHouses();
-            foreach (var h in Houses.Values.OrderBy(x => x.Id))
+            string output = Path.Combine(DataDir, "Data.lua"), temporary = output + ".tmp";
+            using (var writer = new StreamWriter(temporary, false, new UTF8Encoding(false)))
             {
-                if (h.Empty || h.SnapT == 0) continue;
-                sb.Append("[").Append(h.Id).Append("] = { name = \"").Append(h.Name.Replace("\\", "").Replace("\"", "")).Append("\", faction = \"").Append(h.Faction).Append("\", t = ").Append(h.SnapT).Append(",\n");
-                // prices: lowest, average of the cheapest 20% of units, units listed, snapshot time
-                var byItem = new Dictionary<int, List<Listing>>();
-                foreach (var l in h.Now.Values)
+                var sb = new StringBuilder();
+                long now = Unix(DateTime.UtcNow);
+                int today = Day(now);
+                sb.Append("-- Written by the Steamwheedle Market Data companion. Don't edit: it's rewritten every hour.\n");
+                sb.Append("SteamwheedleMarketData = { v = 1, made = ").Append(now).Append(", region = \"").Append(Set.Region).Append("\", ruleset = ").Append(Set.Ruleset).Append(", houses = {\n");
+                var mine = MyHouses();
+                writer.Write(sb.ToString()); sb.Length = 0;
+                foreach (var h in Houses.Values.OrderBy(x => x.Id))
                 {
-                    List<Listing> li;
-                    if (!byItem.TryGetValue(l.Item, out li)) { li = new List<Listing>(); byItem[l.Item] = li; }
-                    li.Add(l);
-                }
-                sb.Append("p = {");
-                foreach (var kv in byItem)
-                {
-                    var li = kv.Value.OrderBy(x => x.Unit).ToList();
-                    long listed = li.Sum(x => (long)x.Qty);
-                    long want = Math.Max(1, listed / 5), got = 0;
-                    double cost = 0;
-                    foreach (var l in li)
+                    if (h.Empty || h.SnapT == 0) continue;
+                    try
                     {
-                        long k = Math.Min(l.Qty, want - got);
-                        cost += k * (double)l.Unit; got += k;
-                        if (got >= want) break;
-                    }
-                    sb.Append('[').Append(kv.Key).Append("]=\"").Append(li[0].Unit).Append(':').Append((long)(cost / Math.Max(1, got))).Append(':').Append(listed).Append(':').Append(h.SnapT).Append(':').Append(li.Count).Append("\",");
-                }
-                sb.Append("},\ns = {");
-                // sales over the last 7 days: units sold, hours watched
-                // "units:hours:days:steadiness": days = days watched 12+ hours; steadiness = how much the
-                // daily pace varies (standard deviation / average; 0 = the same every day)
-                foreach (var kv in h.Stats)
-                {
-                    double hours = 0, units = 0;
-                    var rates = new List<double>();
-                    foreach (var d in kv.Value)
-                        if (d.Key > today - KeepDays)
+                        LoadHouse(h);
+                        sb.Append("[").Append(h.Id).Append("] = { name = \"").Append(h.Name.Replace("\\", "").Replace("\"", "")).Append("\", faction = \"").Append(h.Faction).Append("\", t = ").Append(h.SnapT).Append(",\n");
+                        // prices: lowest, average of the cheapest 20% of units, units listed, snapshot time
+                        var byItem = new Dictionary<int, List<Listing>>();
+                        foreach (var l in h.Now.Values)
                         {
-                            hours += d.Value[0]; units += d.Value[1];
-                            if (d.Value[0] >= 12) rates.Add(d.Value[1] / d.Value[0] * 24);
+                            List<Listing> li;
+                            if (!byItem.TryGetValue(l.Item, out li)) { li = new List<Listing>(); byItem[l.Item] = li; }
+                            li.Add(l);
                         }
-                    if (hours <= 0) continue;
-                    double cv = -1;
-                    if (rates.Count >= 2)
-                    {
-                        double mean = rates.Average();
-                        double sd = Math.Sqrt(rates.Sum(r => (r - mean) * (r - mean)) / (rates.Count - 1));
-                        cv = mean > 0 ? sd / mean : -1;
+                        sb.Append("p = {");
+                        foreach (var kv in byItem)
+                        {
+                            var li = kv.Value.OrderBy(x => x.Unit).ToList();
+                            long listed = li.Sum(x => (long)x.Qty);
+                            long want = Math.Max(1, listed / 5), got = 0;
+                            double cost = 0;
+                            foreach (var l in li)
+                            {
+                                long k = Math.Min(l.Qty, want - got);
+                                cost += k * (double)l.Unit; got += k;
+                                if (got >= want) break;
+                            }
+                            sb.Append('[').Append(kv.Key).Append("]=\"").Append(li[0].Unit).Append(':').Append((long)(cost / Math.Max(1, got))).Append(':').Append(listed).Append(':').Append(h.SnapT).Append(':').Append(li.Count).Append("\",");
+                        }
+                        sb.Append("},\ns = {");
+                        // sales over the last 7 days: units sold, hours watched
+                        // "units:hours:days:steadiness": days = days watched 12+ hours; steadiness = how much the
+                        // daily pace varies (standard deviation / average; 0 = the same every day)
+                        foreach (var kv in h.Stats)
+                        {
+                            double hours = 0, units = 0;
+                            var rates = new List<double>();
+                            foreach (var d in kv.Value)
+                                if (d.Key > today - KeepDays)
+                                {
+                                    hours += d.Value[0]; units += d.Value[1];
+                                    if (d.Value[0] >= 12) rates.Add(d.Value[1] / d.Value[0] * 24);
+                                }
+                            if (hours <= 0) continue;
+                            double cv = -1;
+                            if (rates.Count >= 2)
+                            {
+                                double mean = rates.Average();
+                                double sd = Math.Sqrt(rates.Sum(r => (r - mean) * (r - mean)) / (rates.Count - 1));
+                                cv = mean > 0 ? sd / mean : -1;
+                            }
+                            sb.Append('[').Append(kv.Key).Append("]=\"").Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(hours.ToString("0.0", CultureInfo.InvariantCulture))
+                              .Append(':').Append(rates.Count).Append(':').Append(cv.ToString("0.00", CultureInfo.InvariantCulture)).Append("\",");
+                        }
+                        sb.Append("},\n");
+                        sb.Append("rp = {");
+                        foreach (var item in h.Competition)
+                        {
+                            double hours = 0, hits = 0, samples = 0, latest = 0, arrivals = 0, competitive = 0, units = 0, countHours = 0;
+                            foreach (var d in item.Value)
+                                if (d.Key > today - KeepDays) { hours += d.Value[0]; hits += d.Value[1]; samples += d.Value[2]; latest = Math.Max(latest, d.Value[3]); arrivals += d.Value[4]; competitive += d.Value[5]; units += d.Value[6]; countHours += d.Value[7]; }
+                            if (hours > 0) sb.Append('[').Append(item.Key).Append("]=\"").Append(hours.ToString("0.###", CultureInfo.InvariantCulture)).Append(':').Append(hits).Append(':').Append(samples).Append(':').Append(latest.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(arrivals.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(competitive.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(countHours.ToString("0.###", CultureInfo.InvariantCulture)).Append("\",");
+                        }
+                        sb.Append("},\n");
+                        // sales per hour of the day (UTC): the whole house, and items with enough sales
+                        // when to buy, and the usual price: only for your houses once Steamwheedle has matched them
+                        // (they'd make the file big for all twelve)
+                        if (mine == null || mine.Contains(h.Id))
+                        {
+                            sb.Append(TimelineExport(h.Id, now));
+                            sb.Append("bt = {");
+                            foreach (var kv in h.PriceHours)
+                            {
+                                string bt = BuyTime(kv.Value);
+                                if (bt != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(bt).Append("\",");
+                            }
+                            sb.Append("},\nu = {");
+                            foreach (var kv in h.Daily)
+                            {
+                                string u = Usual(kv.Value);
+                                if (u != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(u).Append("\",");
+                            }
+                            sb.Append("},\n");
+                        }
+                        sb.Append("hp = \"").Append(Rates(h.All)).Append("\",\nhi = {");
+                        foreach (var kv in h.Hours)
+                        {
+                            double u = 0;
+                            for (int i = 24; i < 48; i++) u += kv.Value[i];
+                            if (u < 15) continue;
+                            sb.Append('[').Append(kv.Key).Append("]=\"").Append(Rates(kv.Value)).Append("\",");
+                        }
+                        sb.Append("} },\n");
+                        writer.Write(sb.ToString()); sb = new StringBuilder();
                     }
-                    sb.Append('[').Append(kv.Key).Append("]=\"").Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(hours.ToString("0.0", CultureInfo.InvariantCulture))
-                      .Append(':').Append(rates.Count).Append(':').Append(cv.ToString("0.00", CultureInfo.InvariantCulture)).Append("\",");
+                    finally { ReleaseHouse(h); GC.Collect(); }
                 }
-                sb.Append("},\n");
-                sb.Append("rp = {");
-                foreach (var item in h.Competition)
-                {
-                    double hours = 0, hits = 0, samples = 0, latest = 0, arrivals = 0, competitive = 0, units = 0, countHours = 0;
-                    foreach (var d in item.Value)
-                        if (d.Key > today - KeepDays) { hours += d.Value[0]; hits += d.Value[1]; samples += d.Value[2]; latest = Math.Max(latest, d.Value[3]); arrivals += d.Value[4]; competitive += d.Value[5]; units += d.Value[6]; countHours += d.Value[7]; }
-                    if (hours > 0) sb.Append('[').Append(item.Key).Append("]=\"").Append(hours.ToString("0.###", CultureInfo.InvariantCulture)).Append(':').Append(hits).Append(':').Append(samples).Append(':').Append(latest.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(arrivals.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(competitive.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(units.ToString("0", CultureInfo.InvariantCulture)).Append(':').Append(countHours.ToString("0.###", CultureInfo.InvariantCulture)).Append("\",");
-                }
-                sb.Append("},\n");
-                // sales per hour of the day (UTC): the whole house, and items with enough sales
-                // when to buy, and the usual price: only for your houses once Steamwheedle has matched them
-                // (they'd make the file big for all twelve)
-                if (mine == null || mine.Contains(h.Id))
-                {
-                    sb.Append(TimelineExport(h.Id, now));
-                    sb.Append("bt = {");
-                    foreach (var kv in h.PriceHours)
-                    {
-                        string bt = BuyTime(kv.Value);
-                        if (bt != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(bt).Append("\",");
-                    }
-                    sb.Append("},\nu = {");
-                    foreach (var kv in h.Daily)
-                    {
-                        string u = Usual(kv.Value);
-                        if (u != null) sb.Append('[').Append(kv.Key).Append("]=\"").Append(u).Append("\",");
-                    }
-                    sb.Append("},\n");
-                }
-                sb.Append("hp = \"").Append(Rates(h.All)).Append("\",\nhi = {");
-                foreach (var kv in h.Hours)
-                {
-                    double u = 0;
-                    for (int i = 24; i < 48; i++) u += kv.Value[i];
-                    if (u < 15) continue;
-                    sb.Append('[').Append(kv.Key).Append("]=\"").Append(Rates(kv.Value)).Append("\",");
-                }
-                sb.Append("} },\n");
+                writer.Write("} }\n");
             }
-            sb.Append("} }\n");
-            WriteAtomic(System.IO.Path.Combine(DataDir, "Data.lua"), sb.ToString());
+            if (File.Exists(output)) File.Replace(temporary, output, null); else File.Move(temporary, output);
         }
     }
 
@@ -958,6 +1033,10 @@ namespace SteamwheedleCompanion
             {
                 try { col.Round(); failures = 0; }
                 catch (Exception ex) { failures++; col.Status = "error: " + ex.Message; col.Log("error: " + ex.Message); }
+                // All house data is now on disk. Collect large temporary parsing/export
+                // graphs once before the ten-minute sleep, including after failed rounds.
+                GC.Collect();
+                col.Log("idle: " + col.Status + "; managed memory " + (GC.GetTotalMemory(false) / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB");
                 SetText("Steamwheedle Market Data: " + col.Status);
                 // new snapshots come about once an hour: look every 10 minutes (an unchanged one costs
                 // almost nothing), longer after repeated errors

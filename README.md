@@ -71,3 +71,13 @@ account SavedVariables and Battle.net credentials are not committed.
 Repost planning also shows learned 24h deposits and editable cancellation-cost
 scenarios, including profit remaining after lost deposits. Unknown deposits are
 not treated as zero.
+
+### Companion memory
+
+The companion processes one house at a time and releases its data before sleeping.
+History remains on disk; exports are written one house at a time. `state/part_*`
+files cache the two independently updated feeds so unchanged responses and restarts
+cannot drop half a snapshot. The first run after upgrading downloads both feeds
+once to initialize these caches. This trades extra disk reads and cache space for
+lower idle RAM. Memory can still rise temporarily during downloads and exports.
+The log records managed memory when each collection round finishes.

@@ -1,3 +1,9 @@
+## 0.30.0-beta.2 — 2026-12-09
+
+- Companion processes and unloads one house at a time, streams the export, and collects temporary data before sleeping.
+- Persistent endpoint caches preserve staggered feeds and unchanged responses across unloads/restarts. Existing history is retained.
+- First run fetches both feeds to initialize caches; subsequent requests remain conditional. Additional disk space is used for these caches.
+
 ## 0.30.0-beta.1 — 2026-12-09
 
 - Possible fix for blocked bait/item use in the custom bags; needs in-game confirmation.
