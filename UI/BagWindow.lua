@@ -14,6 +14,21 @@ local Skin = ns.Skin
 local BW = {}
 ns.BagWindow = BW
 
+-- Visibility is switched by Blizzard's secure state driver, not by addon Lua
+-- after combat starts. Native bag buttons keep their own click/key handlers.
+local parked, customBagParent
+local function InitCombatBagParents()
+    if parked then return true end
+    if InCombatLockdown() then return false end
+    parked = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    parked:SetAllPoints(UIParent)
+    customBagParent = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    customBagParent:SetAllPoints(UIParent)
+    RegisterStateDriver(parked, "visibility", "[combat] show; hide")
+    RegisterStateDriver(customBagParent, "visibility", "[combat] hide; show")
+    return true
+end
+
 local SIZE, GAP, VALUE_H, HEAD_H = 37, 5, 13, 24
 -- resizing the window grows or shrinks the slots, within these limits (1 = normal size)
 local MIN_ZOOM, MAX_ZOOM = 0.8, 1.6
@@ -281,6 +296,7 @@ local function NewWin(cfg)
     end
 
     function win:Refresh()
+        if InCombatLockdown() then self.pending = true; return end
         local frame = self.frame
         if not frame or not frame:IsShown() then return end
         if frame.FixLevels and not InCombatLockdown() then frame.FixLevels() end
@@ -576,7 +592,8 @@ local function NewWin(cfg)
     end
     function win:Create()
         if self.frame then return end
-        local f = CreateFrame("Frame", cfg.name, UIParent, "BackdropTemplate")
+        if not InitCombatBagParents() then return end
+        local f = CreateFrame("Frame", cfg.name, customBagParent, "BackdropTemplate")
         self.frame = f
         W.Layered(f)
         f:SetClampedToScreen(true)
@@ -814,6 +831,7 @@ local function NewWin(cfg)
         return InCombatLockdown() and (next(win.buttons) == nil or (frame.IsProtected and frame:IsProtected()))
     end
     function win:Show()
+        if InCombatLockdown() then return end -- native bags own combat visibility
         self:Create()
         if self.frame:IsShown() then return end
         if Locked(self.frame) then
@@ -825,11 +843,13 @@ local function NewWin(cfg)
         self.frame:Show()
     end
     function win:Hide()
+        if InCombatLockdown() then return end
         if not (self.frame and self.frame:IsShown()) then self.afterCombat = nil; return end
         if Locked(self.frame) then self.afterCombat = "hide"; return end
         self.frame:Hide()
     end
     function win:Toggle()
+        if InCombatLockdown() then return end
         self:Create()
         if self.frame:IsShown() then self:Hide() else self:Show() end
     end
@@ -1088,8 +1108,6 @@ end
 ---------------------------------------------------------------------------
 -- Taking over from the game's bags (only when enabled)
 ---------------------------------------------------------------------------
-local parked = CreateFrame("Frame", nil, UIParent)
-parked:Hide()
 local original = ContainerFrameContainer or UIParent
 
 local function Ours(bag)
@@ -1142,13 +1160,13 @@ local function Decide(c)
 end
 BW.Decide = Decide
 local function Request(what)
-    if Vanilla() then return end -- LOCAL MODIFICATION: the game's own bags are in charge
+    if Vanilla() or InCombatLockdown() then return end -- native bag controls stay in charge
     if calls then calls[what] = true; return end
     calls = { [what] = true }
     C_Timer.After(0, function()
         local w = Decide(calls)
         calls = nil
-        if Vanilla() then return end -- LOCAL MODIFICATION: switched to the game's bags meanwhile
+        if Vanilla() or InCombatLockdown() then return end -- combat may have started during this deferred call
         -- a vendor or the like just opened the bags: the game's own clean-up calls that follow
         -- (a close, or a toggle) must not shut them again
         if (w == "close" or w == "toggle") and GetTime() < BW.holdUntil and BW.IsShown() then w = nil end
@@ -1303,6 +1321,8 @@ end
 
 function BW.Install()
     if BW.installed or not BW.Enabled() then return end
+    if not InitCombatBagParents() then BW.installPending = true; return end
+    BW.installPending = nil
     BW.installed = true
     -- LOCAL MODIFICATION: two bag replacements at once stack their windows and fight over the
     -- bag keys and the bank, so say so if the setting forces ours on next to another one
@@ -1330,7 +1350,7 @@ function BW.Install()
     -- they close again with it, unless they were already open
     local auto, depth = false, 0
     local function AutoShow(atAH)
-        if Vanilla() then return end -- LOCAL MODIFICATION
+        if Vanilla() or InCombatLockdown() then return end
         BW.holdUntil = GetTime() + 0.75
         depth = depth + 1
         if depth > 1 then return end -- the same visit announced twice (old and new events)
@@ -1403,7 +1423,19 @@ ns.Listen("PRICES_UPDATED", QueueRefresh)
 ns.Listen("LOCKS_UPDATED", QueueRefresh)
 ns.Listen("SETTINGS_CHANGED", QueueRefresh)
 ns.On("PLAYERBANKSLOTS_CHANGED", QueueRefresh)
+ns.On("PLAYER_REGEN_DISABLED", function()
+    -- Only bookkeeping here: protected visibility is handled by the drivers.
+    BW.combatFallback = BW.installed and not Vanilla()
+    bagsWin.afterCombat, bankWin.afterCombat = nil, nil
+end)
 ns.On("PLAYER_REGEN_ENABLED", function()
+    if BW.installPending then BW.Install() end
+    local syncCombatBags = BW.combatFallback
+    BW.combatFallback = nil
+    if syncCombatBags and not Vanilla() then
+        -- Honor any open/close performed with Blizzard's bag controls in combat.
+        if AnyGameBagOpen() then bagsWin:Show() else bagsWin:Hide() end
+    end
     if parkLater then parkLater = false; ParkAll() end
     FinishConceal(); FinishRestore() -- LOCAL MODIFICATION (see ConcealBankFrame / RestoreBankFrame)
     for _, w in ipairs({ BW.bags, BW.bank }) do

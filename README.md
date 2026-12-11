@@ -81,3 +81,13 @@ cannot drop half a snapshot. The first run after upgrading downloads both feeds
 once to initialize these caches. This trades extra disk reads and cache space for
 lower idle RAM. Memory can still rise temporarily during downloads and exports.
 The log records managed memory when each collection round finishes.
+
+### Bags during combat
+
+Steamwheedle uses Blizzard's bags during combat. Normal bag keys and Blizzard's
+item buttons remain in charge; the custom window returns after combat, matching
+whether the native bags were left open or closed. The switch is prepared through
+secure visibility drivers before combat, without reparenting frames during a fight.
+Reload outside combat after updating. Sorting and relayout of the custom bags wait
+until combat ends. A reload during combat defers custom bag installation until safe.
+Manual Vanilla UI mode stays enabled until you switch it off yourself.
