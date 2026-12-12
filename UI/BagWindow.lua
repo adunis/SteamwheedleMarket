@@ -1257,6 +1257,7 @@ function BW.UseVanilla(on)
     if Vanilla() == on then return end
     if on then
         S().vanilla = true
+        if ns.BagBadges then ns.BagBadges.Refresh() end
         BW.atBank, BW.bagsByBank = nil, nil
         bankWin.afterCombat, bagsWin.afterCombat = nil, nil
         if bankWin.frame then bankWin.frame:Hide() end
@@ -1269,6 +1270,7 @@ function BW.UseVanilla(on)
     else
         local bagsOpen = AnyGameBagOpen()
         S().vanilla = nil
+        if ns.BagBadges then ns.BagBadges.Refresh() end
         ParkAll()
         BW.UpdateBackButtons()
         local bf = _G.BankFrame
