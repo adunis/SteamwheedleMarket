@@ -6,6 +6,36 @@ local _, ns = ...
 ns.currentProfession = nil
 local announced = {}
 
+-- Wait for a real failure. Even full bags can accept items into partial stacks.
+-- Use our own banner because UI addons can filter Blizzard's red error text.
+local fullBanner, lastFullWarning
+ns.On("UI_ERROR_MESSAGE", function(code, message)
+    if not (ProfessionsFrame and ProfessionsFrame:IsShown()) then return end
+    if issecretvalue and (issecretvalue(code) or issecretvalue(message)) then return end
+    local reason = message or code
+    if not reason or (reason ~= ERR_INV_FULL and reason ~= ERR_BAG_FULL) then return end
+    local now = GetTime()
+    if lastFullWarning and now - lastFullWarning < 3 then return end
+    lastFullWarning = now
+    if not fullBanner then
+        fullBanner = CreateFrame("Frame", nil, UIParent)
+        fullBanner:SetFrameStrata("FULLSCREEN_DIALOG")
+        fullBanner:SetSize(340, 52)
+        fullBanner:SetPoint("CENTER", UIParent, "CENTER", 0, 100)
+        fullBanner:EnableMouse(false)
+        local bg = fullBanner:CreateTexture(nil, "BACKGROUND")
+        bg:SetAllPoints()
+        bg:SetColorTexture(0.12, 0.01, 0.01, 0.94)
+        local label = fullBanner:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+        label:SetPoint("CENTER")
+        label:SetTextColor(1, 0.25, 0.15)
+        label:SetText(ns.Tr("FULL INVENTORY"))
+    end
+    fullBanner:Show()
+    C_Timer.After(4, function() if lastFullWarning == now then fullBanner:Hide() end end)
+    ns.Print("|cffff4433" .. ns.Tr("FULL INVENTORY") .. "|r  " .. ns.Tr("Free bag space and try again."))
+end)
+
 local function BasicReagentType()
     return Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
 end
