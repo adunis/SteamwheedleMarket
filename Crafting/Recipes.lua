@@ -331,8 +331,15 @@ local hooked
 local function HookFrame()
     if hooked or not ProfessionsFrame or not ProfessionsFrame.HookScript then return end
     hooked = true
-    ProfessionsFrame:HookScript("OnShow", Opened)
+    ProfessionsFrame:HookScript("OnShow", function(pf)
+        Opened()
+        if ns.ProfSize then ns.SafeCall("profession opening", ns.ProfSize.BeginOpen, pf) end
+    end)
+    ProfessionsFrame:HookScript("OnHide", function()
+        if ns.ProfSize then ns.ProfSize.EndOpen() end
+    end)
 end
+table.insert(ns.onLoad, HookFrame)
 ns.On("TRADE_SKILL_SHOW", HookFrame)
 ns.On("ADDON_LOADED", function(name) if name == "Blizzard_Professions" then HookFrame() end end)
 

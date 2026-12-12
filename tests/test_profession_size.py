@@ -5,8 +5,8 @@ from lupa.lua51 import LuaRuntime
 
 
 class ProfessionSizeTests(unittest.TestCase):
-    def test_width_stays_fixed_across_layout_passes(self):
-        lua = LuaRuntime()
+    def setUp(self):
+        self.lua = lua = LuaRuntime()
         lua.execute("""
             ns={db={settings={}},On=function()end,Listen=function()end}
             InCombatLockdown=function()return false end
@@ -27,9 +27,11 @@ class ProfessionSizeTests(unittest.TestCase):
         """)
         source = (Path(__file__).resolve().parents[1] / "Crafting/ProfessionSize.lua").read_text(encoding="utf-8")
         lua.execute('assert(loadstring(...))("SteamwheedleMarket",ns)', source)
-        lua.execute("""
+        lua.execute("ns.ProfSize.Grip=function()end")
+
+    def test_width_stays_fixed_across_layout_passes(self):
+        self.lua.execute("""
             local ps=ns.ProfSize
-            ps.Grip=function()end
             for _,left in ipairs({40,450,500,530,350,100}) do
                 pf.left=left
                 pf.top=620+left
@@ -52,4 +54,39 @@ class ProfessionSizeTests(unittest.TestCase):
             ns.db.settings.profResize=false
             ps.Apply()
             assert(pf.w==850 and list.w==400)
+        """)
+
+    def test_first_visible_layout_and_fast_reopen(self):
+        self.lua.execute("""
+            local ps=ns.ProfSize
+            local queue,limits={},{}
+            C_Timer={NewTicker=function() return {} end,
+                After=function(t,f) table.insert(t==0 and queue or limits,f) end}
+            ns.SafeCall=function(_,f,...) return pcall(f,...) end
+            pf.alpha=0.8
+            function pf:GetAlpha() return self.alpha end
+            function pf:SetAlpha(a) self.alpha=a end
+            ps.BeginOpen(pf)
+            assert(pf.alpha==0 and pf.w==1070)
+            pf.CraftingPage.shown=false
+            table.remove(queue,1)()
+            assert(pf.alpha==0 and pf.w==1070)
+            ps.EndOpen()
+            assert(pf.alpha==0.8)
+            pf.CraftingPage.shown=true
+            ps.BeginOpen(pf)
+            limits[1]()
+            table.remove(queue,1)()
+            assert(pf.alpha==0)
+            table.remove(queue,1)()
+            pf.w=850
+            table.remove(queue,1)()
+            assert(pf.alpha==0.8 and pf.w==1070)
+            list.shown=false
+            ps.BeginOpen(pf)
+            limits[3]()
+            assert(pf.alpha==0.8)
+            ns.db.settings.profResize=false
+            ps.BeginOpen(pf)
+            assert(pf.alpha==0.8 and #limits==3)
         """)

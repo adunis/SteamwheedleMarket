@@ -11,10 +11,8 @@
 --            Shift + right-click for the game's own size. Never bigger than the screen allows.
 --   Off:     Settings > Selling > "Larger profession window you can resize".
 --
--- Safety (bag and bank item use), as in Crafting/ProfessionTags.lua: nothing of the game's window
--- is hooked, replaced or written to. Only sizes are set (SetWidth / SetHeight / SetSize), from a
--- light timer that runs while the window is open, and the sizes the game gave are kept in our own
--- table. Its corner grip is a frame of ours.
+-- Keep geometry and opening state off the game frame. The existing recipe
+-- OnShow hook lets us size it before revealing the first layout.
 local _, ns = ...
 
 local PS = {}
@@ -31,7 +29,7 @@ local function On() return ns.db and S().profResize ~= false end
 local base          -- the game's own sizes, read once before anything is changed
 local applied       -- { w = , h = } of the window while our size is on
 local art, rim      -- the two textures above, once found (false = looked, not there)
-local grip, ticker
+local grip, ticker, opening
 
 local function Page()
     local pf = ProfessionsFrame
@@ -132,6 +130,7 @@ function PS.Apply()
     local list, form = page.RecipeList, page.SchematicForm
     -- The recipe list can disappear briefly while a profession loads.
     -- Keep the expanded dimensions through that transition.
+    if opening and On() and not page:IsShown() then return end
     local want = On() and page:IsShown() and not Minimized()
     if not want then
         if applied then Restore() end
@@ -211,13 +210,49 @@ function PS.Grip()
 end
 
 local function Watch()
-    if ticker then return end
+    if ticker then return ns.SafeCall("profession size", PS.Apply) end
     ticker = C_Timer.NewTicker(TICK, function()
         local pf = ProfessionsFrame
         if not (pf and pf:IsShown()) then ticker:Cancel(); ticker = nil; return end
         ns.SafeCall("profession size", PS.Apply)
     end)
     ns.SafeCall("profession size", PS.Apply)
+end
+
+-- Only a real frame opening gets a transition. Profession changes and recipe
+-- updates on an already visible window must never blank it again.
+local function Reveal(request)
+    if opening ~= request then return end
+    opening = nil
+    local pf = request.frame
+    if pf:GetAlpha() == 0 then pf:SetAlpha(request.alpha) end
+end
+
+function PS.EndOpen()
+    if opening then Reveal(opening) end
+end
+
+function PS.BeginOpen(pf)
+    if opening or not On() or Busy(pf) or Minimized() or not Page() then return end
+    local request = { frame = pf, alpha = pf:GetAlpha() }
+    if request.alpha <= 0 then return end
+    opening = request
+    -- Fail open even if the recipe list never appears or a layout pass fails.
+    C_Timer.After(0.12, function() Reveal(request) end)
+    pf:SetAlpha(0)
+    Watch()
+    local passes = 0
+    local function Settle()
+        if opening ~= request then return end
+        local ok, width = ns.SafeCall("profession size", PS.Apply)
+        passes = passes + 1
+        if not ok or not On() or not pf:IsShown() or (width and passes >= 2) then
+            Reveal(request)
+        else
+            C_Timer.After(0, Settle)
+        end
+    end
+    C_Timer.After(0, Settle)
 end
 
 ns.On("TRADE_SKILL_SHOW", function()
