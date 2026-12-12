@@ -267,14 +267,19 @@ local function ReadOpenProfession()
     end
 end
 
--- The list-update events fire in bursts; read once things settle
-local pending = false
+-- Read on the next frame when opening or switching professions. Coalesce
+-- bursts, but let a new window supersede a slow retry from the previous one.
+local pending
 Schedule = function(delay)
-    if pending then return end
-    pending = true
-    ns.profRead.tries = (ns.profRead.tries or 0) + 1
-    C_Timer.After(delay or 0.5, function()
-        pending = false
+    delay = delay or 0.10
+    local due = GetTime() + delay
+    if pending and pending.due <= due then return end
+    local request = { due = due }
+    pending = request
+    C_Timer.After(delay, function()
+        if pending ~= request then return end
+        pending = nil
+        ns.profRead.tries = (ns.profRead.tries or 0) + 1
         local ok, err = pcall(ReadOpenProfession)
         if not ok then
             ns.Debug("recipe read failed: " .. tostring(err))
@@ -283,15 +288,20 @@ Schedule = function(delay)
     end)
 end
 
-ns.On("TRADE_SKILL_SHOW", function() retry = 0; Schedule() end)
+local function Opened()
+    retry = 0
+    Schedule(0)
+end
+ns.On("TRADE_SKILL_SHOW", Opened)
+ns.On("TRADE_SKILL_CLOSE", function() pending = nil end)
 ns.On("TRADE_SKILL_LIST_UPDATE", function() Schedule() end)
-ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", function() Schedule() end)
+ns.On("TRADE_SKILL_DATA_SOURCE_CHANGED", Opened)
 -- also when the profession window itself shows, in case another addon swallows the events
 local hooked
 local function HookFrame()
     if hooked or not ProfessionsFrame or not ProfessionsFrame.HookScript then return end
     hooked = true
-    ProfessionsFrame:HookScript("OnShow", function() retry = 0; Schedule(0.8) end)
+    ProfessionsFrame:HookScript("OnShow", Opened)
 end
 ns.On("TRADE_SKILL_SHOW", HookFrame)
 ns.On("ADDON_LOADED", function(name) if name == "Blizzard_Professions" then HookFrame() end end)

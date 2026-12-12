@@ -297,8 +297,11 @@ function PT.Dot(frame, label, e)
         d.dot:SetPoint("CENTER", d.ring, "CENTER")
         dots[frame] = d
     end
-    d.ring:ClearAllPoints()
-    d.ring:SetPoint("RIGHT", label, "LEFT", -3, 0)
+    if d.label ~= label then
+        d.label = label
+        d.ring:ClearAllPoints()
+        d.ring:SetPoint("RIGHT", label, "LEFT", -3, 0)
+    end
     local t = TIERS[PT.ProfitTier(e)]
     d.dot:SetVertexColor(t[1], t[2], t[3], 1)
     d.ring:Show(); d.dot:Show()
@@ -459,9 +462,12 @@ local function UpdateRows(page)
                 cfs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 rowCount[frame] = cfs
             end
-            cfs:ClearAllPoints()
-            cfs:SetPoint("LEFT", frame.Label, "RIGHT", 3, 0)
-            cfs:SetText("[" .. n .. "]")
+            if select(2, cfs:GetPoint(1)) ~= frame.Label then
+                cfs:ClearAllPoints()
+                cfs:SetPoint("LEFT", frame.Label, "RIGHT", 3, 0)
+            end
+            local countText = "[" .. n .. "]"
+            if cfs:GetText() ~= countText then cfs:SetText(countText) end
             cfs:Show()
         elseif cfs then
             cfs:Hide()
@@ -481,12 +487,15 @@ local function UpdateRows(page)
             return
         end
         fs = fs or Text(rowText, frame, "RIGHT", -4, 0, "RIGHT")
-        fs:ClearAllPoints()
         local lock = frame.LockedIcon
-        if lock and lock.IsShown and lock:IsShown() then fs:SetPoint("RIGHT", lock, "LEFT", -2, 0)
-        else fs:SetPoint("RIGHT", frame, "RIGHT", -4, 0) end
-        fs:SetText(text)
-        fs:Show()
+        local anchor = lock and lock.IsShown and lock:IsShown() and lock or frame
+        if select(2, fs:GetPoint(1)) ~= anchor then
+            fs:ClearAllPoints()
+            if anchor == frame then fs:SetPoint("RIGHT", frame, "RIGHT", -4, 0)
+            else fs:SetPoint("RIGHT", lock, "LEFT", -2, 0) end
+        end
+        if fs:GetText() ~= text then fs:SetText(text) end
+        if not fs:IsShown() then fs:Show() end
         -- a long recipe name stops short of the tag (the game cuts it with "..."), instead of
         -- running underneath it. Only the name's width is changed, nothing the game reads back.
         local label = frame.Label
@@ -1150,6 +1159,8 @@ local function BuildView()
         self.lines = lines
         local list = RecipeListFrame()
         self.dp = list and list.ScrollBox and select(2, pcall(list.ScrollBox.GetDataProvider, list.ScrollBox)) or nil
+        local ok, size = pcall(function() return self.dp and self.dp:GetSize() end)
+        self.dpSize = ok and size or nil
         self.prof = ns.currentProfession
         self:Draw()
     end
@@ -1389,6 +1400,11 @@ end
 function PT.Refresh()
     local pf = ProfessionsFrame
     if pf and pf:IsShown() and pf.CraftingPage then
+        local list = pf.CraftingPage.RecipeList
+        if list and list.ScrollBox and list:IsShown() and S().profExtras ~= false and
+           ((not coin and not menuAdded) or (V().on and not (panel and panel:IsShown()))) then
+            ns.SafeCall("recipe filter", PT.ShowPanel)
+        end
         if not (panel and panel:IsShown()) then
             ns.SafeCall("profession tags", UpdateRows, pf.CraftingPage)
         end
@@ -1409,7 +1425,15 @@ local function Watch()
     PT.Refresh()
 end
 
-ns.On("TRADE_SKILL_SHOW", Watch)
+-- Size first so visible rows get their final widths on their first pass.
+local function OpenProfession()
+    if ns.ProfSize then ns.SafeCall("profession size", ns.ProfSize.Apply) end
+    if RecipeListFrame() and RecipeListFrame().ScrollBox then
+        ns.SafeCall("recipe filter", PT.ShowPanel)
+    end
+    Watch()
+end
+ns.On("TRADE_SKILL_SHOW", OpenProfession)
 ns.On("TRAINER_SHOW", Watch)
 local refreshQueued, refillQueued = false, false
 local function QueueLiveRefresh(refill)
@@ -1440,8 +1464,14 @@ end)
 for _, msg in ipairs({ "PRICES_UPDATED", "VENDOR_UPDATED", "RECIPES_UPDATED", "SETTINGS_CHANGED", "INVENTORY_UPDATED" }) do
     ns.Listen(msg, function() if ticker then PT.Refresh() end end)
 end
--- the filter panel: shown with the profession window, refilled when prices or recipes change
-ns.On("TRADE_SKILL_SHOW", function() C_Timer.After(0.5, function() ns.SafeCall("recipe filter", PT.ShowPanel) end) end)
+-- Catch rows that Blizzard creates after its show event, before the next timer tick.
+ns.On("TRADE_SKILL_SHOW", function()
+    C_Timer.After(0, function()
+        if ProfessionsFrame and ProfessionsFrame:IsShown() and S().profExtras ~= false then
+            ns.SafeCall("profession tags", PT.Refresh)
+        end
+    end)
+end)
 for _, msg in ipairs({ "PRICES_UPDATED", "RECIPES_UPDATED", "SALES_UPDATED", "VENDOR_UPDATED" }) do
     ns.Listen(msg, function() if panel and panel:IsShown() then ns.SafeCall("recipe filter", panel.Fill, panel) end end)
 end
