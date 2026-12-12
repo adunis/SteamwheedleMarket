@@ -68,3 +68,24 @@ class SecureBagTests(unittest.TestCase):
             b.hooks.PostClick(b,'RightButton',false)
             assert(clicks==0)
         ''')
+
+    def test_disenchant_target_does_not_pick_up_item(self):
+        self.lua.execute('''
+            ns.SecureBagItems.Configure(b,0,9)
+            assert(b.attrs['target-bag1']==0 and b.attrs['target-slot1']==9)
+            assert(not b.attrs['target-slot2'])
+            SpellCanTargetItem=function()return targeting end
+            for _,onDown in ipairs({true,false}) do
+                targeting=true
+                b.hooks.PreClick(b,'LeftButton',true)
+                if onDown then targeting=false end
+                b.hooks.PostClick(b,'LeftButton',true)
+                b.hooks.PreClick(b,'LeftButton',false)
+                targeting=false
+                b.hooks.PostClick(b,'LeftButton',false)
+                assert(clicks==0)
+            end
+            b.hooks.PreClick(b,'LeftButton',false)
+            b.hooks.PostClick(b,'LeftButton',false)
+            assert(clicks==1)
+        ''')

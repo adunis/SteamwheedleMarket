@@ -52,11 +52,16 @@ end
 ns.Listen("RECIPES_UPDATED", function() craftedNames = nil end)
 
 function C.IsFeature(name)
+    -- Runed rods are permanent tools, even though they are also craftable.
+    if type(name) == "string" and name:match("^Runed .+ Rod$") then return false end
     return type(name) == "string" and (C.KNOWN[name] ~= nil or CraftedName(name) == true)
 end
 
 -- the camp feature a recipe needs, or nil
-function C.For(recipeID) return recipeID and DB().campReq[recipeID] or nil end
+function C.For(recipeID)
+    local feature = recipeID and DB().campReq[recipeID]
+    if feature and not feature:match("^Runed .+ Rod$") then return feature end
+end
 
 ---------------------------------------------------------------------------
 -- Reading requirements from the open profession window

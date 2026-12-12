@@ -28,6 +28,10 @@ end
 function B.Configure(button, bag, slot)
     if InCombatLockdown() then return false end
     -- SecureActionButtonTemplate owns OnClick. Do not call UseContainerItem from Lua.
+    -- Blizzard's secure handler targets this slot only while an item spell
+    -- is pending. Scope this to left clicks so using a lure doesn't target itself.
+    button:SetAttribute("target-bag1", bag)
+    button:SetAttribute("target-slot1", slot)
     button:SetAttribute("type2", "item")
     button:SetAttribute("item2", tostring(bag) .. " " .. tostring(slot))
     button:SetAttribute("bag", bag)
@@ -39,15 +43,24 @@ function B.Configure(button, bag, slot)
     -- Register both phases so either ActionButtonUseKeyDown preference works.
     -- The secure template chooses the action phase; ordinary UI work runs on release.
     button:RegisterForClicks("AnyDown", "AnyUp")
-    button:HookScript("PreClick", function(self, mouse)
+    button:HookScript("PreClick", function(self, mouse, down)
         if InCombatLockdown() then return end
+        if mouse == "LeftButton" then
+            -- A successful key-down cast clears the cursor before mouse-up.
+            if down then self.gcfTargeting = nil end
+            if (SpellCanTargetItem and SpellCanTargetItem()) or
+               (SpellCanTargetItemID and SpellCanTargetItemID()) then
+                self.gcfTargeting = true
+            end
+        end
         self.gcfContextClick = mouse == "RightButton" and ContextOpen()
         self:SetAttribute("type2", self.gcfContextClick and "" or "item")
     end)
     button:HookScript("PostClick", function(self, mouse, down)
         if down then return end
         if mouse == "LeftButton" then
-            OrdinaryClick(self, mouse)
+            if not self.gcfTargeting then OrdinaryClick(self, mouse) end
+            self.gcfTargeting = nil
         elseif mouse == "RightButton" and self.gcfContextClick and not InCombatLockdown() then
             OrdinaryClick(self, mouse)
         elseif mouse == "RightButton" and IsModifiedClick and IsModifiedClick() then

@@ -85,7 +85,12 @@ local function Place(f)
             end
         end
         local top = form:GetTop()
-        if lowest and top then
+        -- Enchanting has an optional target below the reagent list. Its
+        -- controls are outside reagentSlots, so reserve the footer instead.
+        local recipe = shownID and ns.GetRecipe(shownID)
+        if (recipe and recipe.p == "Enchanting") or ns.currentProfession == "Enchanting" then
+            f:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 24, 48)
+        elseif lowest and top then
             f:SetPoint("TOPLEFT", form, "TOPLEFT", 24, (lowest - top) - 6)
         else
             f:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 24, 44)
@@ -146,7 +151,7 @@ function Card.Draw()
             end
             Row(ns.Tr("Verdict"), verdict, true)
         end
-    else
+    elseif e.outputID then
         Row(ns.L["Sells for"], G(ns.L["no price yet: scan"]))
     end
     local g = ns.GoldPerHour.Recipe(id)
