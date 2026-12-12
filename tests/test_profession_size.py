@@ -15,7 +15,7 @@ class ProfessionSizeTests(unittest.TestCase):
                   GetWidth=function(s)return s.w end,GetHeight=function(s)return s.h end,
                   SetWidth=function(s,w)s.w=w end,SetHeight=function(s,h)s.h=h end,
                   IsShown=function(s)return s.shown end,GetEffectiveScale=function()return 1 end,
-                  GetTop=function()return 850 end,GetLeft=function(s)return s.left end}
+                  GetTop=function(s)return s.top or 850 end,GetLeft=function(s)return s.left end}
             end
             UIParent=widget(1440,900)
             pf=widget(850,600)
@@ -32,8 +32,9 @@ class ProfessionSizeTests(unittest.TestCase):
             ps.Grip=function()end
             for _,left in ipairs({40,450,500,530,350,100}) do
                 pf.left=left
+                pf.top=620+left
                 ps.Apply()
-                assert(pf.w==1070 and list.w==620)
+                assert(pf.w==1070 and list.w==620 and pf.h==700)
             end
             list.shown=false
             ps.Apply()

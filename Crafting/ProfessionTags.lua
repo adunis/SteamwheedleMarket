@@ -361,19 +361,15 @@ end
 -- For ordinary recipes, compute the count directly from current bags. The client's
 -- numAvailable can itself lag behind a craft. For complex/unsupported schematics,
 -- keep the game's reported count instead of making up a number.
-local function LiveBagCrafts(id, info)
-    local T = C_TradeSkillUI
-    if not (T and T.GetRecipeSchematic and (info.learned == true or info.learned == 1)) then return nil end
-    for _, fn in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsNPCCrafting" }) do
-        if type(T[fn]) == "function" then
-            local ok, other = pcall(T[fn])
-            if ok and other == true then return nil end
-        end
-    end
+local bagRequirements = {}
+local function ClearRequirements() bagRequirements = {} end
+ns.On("NEW_RECIPE_LEARNED", ClearRequirements)
+ns.On("SKILL_LINES_CHANGED", ClearRequirements)
+local function ReadRequirements(T, id)
     local ok, sc = pcall(T.GetRecipeSchematic, id, false)
     if not ok or type(sc) ~= "table" or type(sc.reagentSlotSchematics) ~= "table" then return nil end
     local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
-    local need, used, groups, total = {}, {}, {}, nil
+    local need, used, groups = {}, {}, {}
     for _, slot in ipairs(sc.reagentSlotSchematics) do
         if slot.required ~= false then
             if basic ~= nil and slot.reagentType ~= basic then return nil end
@@ -397,6 +393,26 @@ local function LiveBagCrafts(id, info)
             need[key] = (need[key] or 0) + qty
         end
     end
+    if not next(groups) then return nil end
+    return { groups = groups, need = need }
+end
+
+local function LiveBagCrafts(id, info)
+    local T = C_TradeSkillUI
+    if not (T and T.GetRecipeSchematic and (info.learned == true or info.learned == 1)) then return nil end
+    for _, fn in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsNPCCrafting" }) do
+        if type(T[fn]) == "function" then
+            local ok, other = pcall(T[fn])
+            if ok and other == true then return nil end
+        end
+    end
+    local requirements = bagRequirements[id]
+    if not requirements then
+        requirements = ReadRequirements(T, id)
+        if not requirements then return nil end
+        bagRequirements[id] = requirements
+    end
+    local groups, need, total = requirements.groups, requirements.need, nil
     for key, ids in pairs(groups) do
         local have = 0
         for _, item in ipairs(ids) do

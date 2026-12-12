@@ -89,9 +89,9 @@ local function Room(pf, b)
     if es <= 0 then es = 1 end
     local scale = (UIParent:GetEffectiveScale() or 1) / es
     local screenW = (UIParent:GetWidth() or 1024) * scale
-    local top = pf:GetTop() or (UIParent:GetHeight() or 768) * scale
+    local screenH = (UIParent:GetHeight() or 768) * scale
     -- Leave room for the profession tabs even when the window is centered.
-    return math.max(0, screenW - 120 - b.w), math.max(0, top - 12 - b.h)
+    return math.max(0, screenW - 120 - b.w), math.max(0, screenH - 48 - b.h)
 end
 
 local function Minimized()
@@ -206,9 +206,8 @@ function PS.Grip()
         g:SetScript("OnLeave", GameTooltip_Hide)
         grip = g
     end
-    grip:ClearAllPoints()
-    grip:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -3, 3)
-    grip:Show()
+    if not grip:GetPoint(1) then grip:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -3, 3) end
+    if not grip:IsShown() then grip:Show() end
 end
 
 local function Watch()

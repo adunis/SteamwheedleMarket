@@ -135,21 +135,34 @@ end
 -- Without this the reader called a missing global and every profession window failed to read (0.24.6 to 0.26.2).
 local SameAsData
 
+-- Session cache for fixed recipe details. Never cache current craft counts,
+-- difficulty, cooldowns or the filtered/visible membership of Blizzard's list.
+local recipeCache = {}
+local function InvalidateRecipes() recipeCache = {} end
+ns.On("NEW_RECIPE_LEARNED", InvalidateRecipes)
+ns.On("SKILL_LINES_CHANGED", InvalidateRecipes)
+local lastScan
+
 local function ReadRecipe(recipeID)
     local okI, info = pcall(C_TradeSkillUI.GetRecipeInfo, recipeID)
     if not okI or type(info) ~= "table" then return nil end
+    local cached = recipeCache[recipeID]
+    if cached and cached.prof == ns.currentProfession and cached.rec.n == info.name
+       and cached.learned == info.learned then
+        return cached.rec, info.learned, true
+    end
     local okS, s = pcall(C_TradeSkillUI.GetRecipeSchematic, recipeID, false)
     if not okS or type(s) ~= "table" then return nil, info.learned end
 
     local basic = BasicReagentType()
-    local reagents = {}
+    local reagents, complete = {}, true
     for _, slot in ipairs(s.reagentSlotSchematics or {}) do
         if (basic == nil or slot.reagentType == basic) and slot.required ~= false then
             local entry = { slot.quantityRequired or 1 }
             for _, r in ipairs(slot.reagents or {}) do
                 if r.itemID then entry[#entry + 1] = r.itemID end
             end
-            if #entry > 1 then reagents[#reagents + 1] = entry end
+            if #entry > 1 then reagents[#reagents + 1] = entry else complete = false end
         end
     end
 
@@ -162,14 +175,18 @@ local function ReadRecipe(recipeID)
         end
     end
 
-    return {
+    local rec = {
         n = info.name or ("recipe " .. recipeID),
         p = ProfessionName(recipeID),
         o = out,                                   -- nil for enchants and other non-item results
         q1 = s.quantityMin or 1,
         q2 = s.quantityMax or s.quantityMin or 1,
         r = reagents,
-    }, info.learned
+    }
+    if complete and info.name and rec.p and s.reagentSlotSchematics and #reagents > 0 and out then
+        recipeCache[recipeID] = { rec = rec, prof = ns.currentProfession, learned = info.learned }
+    end
+    return rec, info.learned, false
 end
 
 -- What happened the last time a profession window was read, for Copy debug info: a window that's
@@ -235,14 +252,21 @@ local function ReadOpenProfession()
     ns.db.known[charKey] = ns.db.known[charKey] or {}
     local known = ns.db.known[charKey]
     local read, learned, noFlag, profs = 0, 0, 0, {}
-    for _, id in ipairs(ids) do
-        local rec, isLearned = ReadRecipe(id)
+    local unchanged = lastScan and lastScan.prof == ns.currentProfession and lastScan.char == charKey
+        and #lastScan.ids == #ids
+    local snapshot = {}
+    for index, id in ipairs(ids) do
+        snapshot[index] = id
+        local rec, isLearned, reused = ReadRecipe(id)
+        if not reused or (unchanged and lastScan.ids[index] ~= id) then unchanged = false end
         if isLearned == true or isLearned == 1 then
             known[id] = true
             learned = learned + 1
         end
         if rec then
-            ns.db.recipes[id] = SameAsData(id, rec) or rec
+            if not reused or not ns.db.recipes[id] then
+                ns.db.recipes[id] = SameAsData(id, rec) or rec
+            end
             if rec.p then ns.db.opened[rec.p] = true; profs[rec.p] = (profs[rec.p] or 0) + 1 end
             read = read + 1
             if isLearned == nil then noFlag = noFlag + 1 end
@@ -257,7 +281,12 @@ local function ReadOpenProfession()
             announced[prof] = true
             ns.Print(string.format("Read %d %s recipes (%d learned). Type /swm to see what's profitable.", read, prof, learned))
         end
-        ns.Fire("RECIPES_UPDATED")
+        lastScan = { prof = ns.currentProfession, char = charKey, ids = snapshot }
+        if not unchanged then
+            ns.Fire("RECIPES_UPDATED")
+        elseif ns.Cooldowns and ns.Cooldowns.ReadOpenProfession then
+            ns.Cooldowns.ReadOpenProfession()
+        end
     end
     if (learned == 0 or read == 0) and retry < 6 then
         retry = retry + 1
@@ -289,6 +318,7 @@ Schedule = function(delay)
 end
 
 local function Opened()
+    lastScan = nil
     retry = 0
     Schedule(0)
 end
