@@ -160,7 +160,7 @@ function T:Create(p)
         ns.On(ev, function() C_Timer.After(0.2, function() if p:IsVisible() then ns.SafeCall("home", function() T:Draw() end) end end) end)
     end
     self.junkBtn = W.Button(p, 80, ns.Tr("Sell junk"), function() ns.Actions.SellJunk() end, ns.Tr("Sell junk"),
-        ns.Tr("Sell gray items and materials called SELL (vendor) to this vendor, after a confirmation with the total. Locked and \"don't sell\" items are never sold."))
+        ns.Tr("Sell only gray items after confirmation. Locked and kept items are skipped."))
     self.junkBtn:SetPoint("RIGHT", self.newBtn, "LEFT", -4, 0)
     self.junkBtn:Hide()
 

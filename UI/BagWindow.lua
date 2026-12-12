@@ -772,8 +772,9 @@ local function NewWin(cfg)
             if InCombatLockdown() then return end
             local bags = cfg.bags()
             BW.CombineStacks(bags, function(joined, freed)
-                BW.SortBags(bags, function(moved)
-                    if joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
+                BW.SortBags(bags, function(moved, blocked)
+                    if blocked then ns.Print(ns.Tr("Clean up stopped. A bag move failed."))
+                    elseif joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
                     elseif moved > 0 then ns.Print(ns.Tr("Clean up: sorted your bags."))
                     else ns.Print(ns.Tr("Clean up: already tidy.")) end
                 end)
@@ -799,7 +800,7 @@ local function NewWin(cfg)
             f.depositReagents:Hide()
             f.gcfBar.depositReagents = f.depositReagents
             f.sellJunk = W.Button(f, 90, ns.Tr("Sell junk"), function() if ns.Actions and ns.Actions.SellJunk then ns.Actions.SellJunk() end end,
-                ns.Tr("Sell junk"), ns.Tr("Sell your grey items and anything marked junk to this vendor (asks first; never locked or \"don't sell\" items)."))
+                ns.Tr("Sell only gray items after confirmation. Locked and kept items are skipped."))
             f.sellJunk:SetPoint("RIGHT", f.cleanup, "LEFT", -4, 0)
             f.sellJunk:SetFrameLevel(top)
             f.gcfBar.sellJunk = f.sellJunk
@@ -860,13 +861,30 @@ end
 ---------------------------------------------------------------------------
 -- Joining part stacks: one move at a time, waiting for the game to finish each
 ---------------------------------------------------------------------------
+-- Keep restricted bags separate even when the reagent slot reports family zero.
+-- On older clients slot 5 can be a bank bag, so only infer it for backpack lists.
+local function CleanupGroups(bags)
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if not reagent then
+        for _, bag in ipairs(bags) do
+            if bag == 0 then reagent = (NUM_BAG_SLOTS or 4) + 1; break end
+        end
+    end
+    local groups = {}
+    for _, bag in ipairs(bags) do
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+        groups[bag] = (bag == reagent or (bag ~= 0 and family ~= 0)) and ("bag" .. bag) or "general"
+    end
+    return groups
+end
+
 local combining
 local function MaxStack(id)
     local m = C_Item and C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id)
     if not m then m = select(8, C_Item.GetItemInfo(id)) end
     return m or 1
 end
-local function NextMove(bags, tried)
+local function NextMove(bags, tried, groups)
     local parts = {}
     for _, bag in ipairs(bags) do
         for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -875,7 +893,7 @@ local function NextMove(bags, tried)
                 if info.isLocked then return "wait" end
                 local max = MaxStack(info.itemID)
                 if max > 1 and (info.stackCount or 1) < max then
-                    local key = info.itemID .. (info.isBound and ":b" or "")
+                    local key = groups[bag] .. ":" .. info.itemID .. (info.isBound and ":b" or "")
                     parts[key] = parts[key] or {}
                     table.insert(parts[key], { bag = bag, slot = slot, n = info.stackCount or 1, max = max })
                 end
@@ -902,12 +920,11 @@ local sorting
 function BW.SortBags(bags, done)
     if sorting or InCombatLockdown() then return end
     -- bags grouped by what they can hold
-    local families, order = {}, {}
+    local families, order, groups = {}, {}, CleanupGroups(bags)
     for _, bag in ipairs(bags) do
         local n = C_Container.GetContainerNumSlots(bag) or 0
         if n > 0 then
-            local _, fam = C_Container.GetContainerNumFreeSlots(bag)
-            fam = fam or 0
+            local fam = groups[bag]
             if not families[fam] then families[fam] = {}; order[#order + 1] = fam end
             for slot = 1, n do families[fam][#families[fam] + 1] = { bag = bag, slot = slot } end
         end
@@ -955,29 +972,42 @@ function BW.SortBags(bags, done)
             end
         end
     end
-    local function Finish()
+    local pending, expected, waits
+    local function Finish(blocked)
         if sorting then sorting:Cancel() end
         sorting = nil
         if CursorHasItem and CursorHasItem() then ClearCursor() end
-        if done then done(moves) end
+        if done then done(moves, blocked) end
     end
     sorting = C_Timer.NewTicker(0.05, function()
         steps = steps + 1
         if InCombatLockdown() or steps > 2000 or (CursorHasItem and CursorHasItem()) then return Finish() end
         if Busy() then return end
+        -- Give the server time to confirm a swap. Never replay a rejected move.
+        if pending then
+            local item = ItemAt(pending)
+            if not item or item.itemID ~= expected then
+                waits = waits + 1
+                if waits >= 20 then return Finish(true) end
+                return
+            end
+            pending = nil
+            moves = moves + 1
+        end
         local src, dst = NextSwap()
         if not src then return Finish() end
+        pending, expected, waits = dst, ItemAt(src).itemID, 0
         ClearCursor()
         C_Container.PickupContainerItem(src.bag, src.slot)
         C_Container.PickupContainerItem(dst.bag, dst.slot)
         -- a swap leaves nothing on the cursor; if something is left, put it back where it came from
         if CursorHasItem and CursorHasItem() then C_Container.PickupContainerItem(src.bag, src.slot) end
-        moves = moves + 1
     end)
 end
 
 function BW.CombineStacks(bags, done)
-    if combining or InCombatLockdown() then return end
+    if combining or sorting or InCombatLockdown() then return end
+    local groups = CleanupGroups(bags)
     local moves, freed, steps, tried = 0, 0, 0, {}
     combining = C_Timer.NewTicker(0.2, function()
         steps = steps + 1
@@ -987,7 +1017,7 @@ function BW.CombineStacks(bags, done)
             if done then done(moves, freed) end
             return
         end
-        local m = NextMove(bags, tried)
+        local m = NextMove(bags, tried, groups)
         if m == "wait" then return end
         if not m then
             combining:Cancel(); combining = nil
