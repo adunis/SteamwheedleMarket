@@ -82,15 +82,16 @@ local function Extra()
     return math.max(0, tonumber(e[1]) or 0), math.max(0, tonumber(e[2]) or 0)
 end
 
--- how much bigger it may get where it stands: it grows to the right and downward
+-- Use stable screen bounds. A centered window moves its own left edge
+-- when resized, so feeding those edges back into the ticker causes drift.
 local function Room(pf, b)
     local es = pf:GetEffectiveScale() or 1
     if es <= 0 then es = 1 end
-    local screenW = (UIParent:GetWidth() or 1024) * (UIParent:GetEffectiveScale() or 1) / es
-    local left, top = pf:GetLeft(), pf:GetTop()
-    if not (left and top) then return 0, 0 end
-    -- 60: the profession tabs hang off its right edge
-    return math.max(0, screenW - left - 60 - b.w), math.max(0, top - 12 - b.h)
+    local scale = (UIParent:GetEffectiveScale() or 1) / es
+    local screenW = (UIParent:GetWidth() or 1024) * scale
+    local top = pf:GetTop() or (UIParent:GetHeight() or 768) * scale
+    -- Leave room for the profession tabs even when the window is centered.
+    return math.max(0, screenW - 120 - b.w), math.max(0, top - 12 - b.h)
 end
 
 local function Minimized()
@@ -129,11 +130,14 @@ function PS.Apply()
     local b = ReadBase()
     if not b then return end
     local list, form = page.RecipeList, page.SchematicForm
-    local want = On() and page:IsShown() and list:IsShown() and not Minimized()
+    -- The recipe list can disappear briefly while a profession loads.
+    -- Keep the expanded dimensions through that transition.
+    local want = On() and page:IsShown() and not Minimized()
     if not want then
         if applied then Restore() end
         return
     end
+    if not list:IsShown() then return end
     local dw, dh = Extra()
     local roomW, roomH = Room(pf, b)
     dw, dh = math.floor(math.min(dw, roomW) + 0.5), math.floor(math.min(dh, roomH) + 0.5)
