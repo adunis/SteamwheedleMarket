@@ -107,6 +107,18 @@ end
 ---------------------------------------------------------------------------
 local function Cols() return math.max(6, math.min(16, S().cols or 10)) end
 
+function BW.Cleanup(bags)
+    if InCombatLockdown() then return end
+    BW.CombineStacks(bags, function(joined, freed)
+        BW.SortBags(bags, function(moved, blocked)
+            if blocked then ns.Print(ns.Tr("Clean up stopped. A bag move failed."))
+            elseif joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
+            elseif moved > 0 then ns.Print(ns.Tr("Clean up: sorted your bags."))
+            else ns.Print(ns.Tr("Clean up: already tidy.")) end
+        end)
+    end)
+end
+
 local function NewWin(cfg)
     local win = { cfg = cfg, proxies = {}, buttons = {}, heads = {}, pending = false }
 
@@ -769,16 +781,7 @@ local function NewWin(cfg)
         f.free = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         f.free:SetPoint("BOTTOMLEFT", 14, 14)
         f.cleanup = W.Button(f, 90, ns.Tr("Clean up"), function()
-            if InCombatLockdown() then return end
-            local bags = cfg.bags()
-            BW.CombineStacks(bags, function(joined, freed)
-                BW.SortBags(bags, function(moved, blocked)
-                    if blocked then ns.Print(ns.Tr("Clean up stopped. A bag move failed."))
-                    elseif joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
-                    elseif moved > 0 then ns.Print(ns.Tr("Clean up: sorted your bags."))
-                    else ns.Print(ns.Tr("Clean up: already tidy.")) end
-                end)
-            end)
+            BW.Cleanup(cfg.bags())
         end, ns.Tr("Clean up"), ns.Tr("Joins part stacks of the same item (20 + 15 + 5 becomes one 40), then packs everything together by kind with the empty slots at the end. Takes a few seconds; not in combat."))
         f.cleanup:SetPoint("BOTTOMRIGHT", -22, 10)
         f.cleanup:SetFrameLevel(top)
@@ -1352,6 +1355,7 @@ function BW.Debug()
 end
 
 function BW.Install()
+    if ns.Gamepad and ns.Gamepad.Enabled() then return end
     if BW.installed or not BW.Enabled() then return end
     if not InitCombatBagParents() then BW.installPending = true; return end
     BW.installPending = nil

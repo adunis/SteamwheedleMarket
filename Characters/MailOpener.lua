@@ -142,6 +142,7 @@ local function Build()
         return ns.Tr("Takes the money and items from auction house mail (sold, won, expired, cancelled, outbid), one at a time. Mail from players and cash-on-delivery mail are left alone.")
             .. (btn and btn.money and btn.money > 0 and ("\n\n" .. ns.Tr("Gold waiting: ") .. ns.MoneyShort(btn.money, true)) or "")
     end)
+    ns.Gamepad.mailButton = btn
     btn:SetPoint("TOPLEFT", MailFrame, "TOPRIGHT", 4, -2)
 end
 

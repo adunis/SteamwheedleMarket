@@ -6,6 +6,7 @@ local HOUSES = { alliance = "Alliance", horde = "Horde", neutral = "Neutral" }
 
 local function Help()
     ns.Print("commands:")
+    print("  |cffffff00/swm pad|r - open the Steamwheedle controller menu in Gamepad UI mode")
     print("  |cffffff00/swm|r — open or close the window (|cffffff00/swm mini|r for mini mode)")
     print("  |cffffff00/swm settings|r — settings   |cffffff00/swm tutorial|r — the walkthrough   |cffffff00/swm changelog|r — what's new")
     print("  |cffffff00/swm alert <item> [below 20c | above 1s | 25%]|r — price alerts, checked on every scan; |cffffff00/swm alerts|r lists them")
@@ -110,6 +111,7 @@ SlashCmdList.GOLDCRAFTFOREVER = function(msg)
     local TABS = { home = true, budget = true, market = true, recipes = true, materials = true, shopping = true, leveling = true, disenchant = true, ledger = true, friends = true }
     if cmd == "" then
         ns.UI:Toggle()
+    elseif cmd == "pad" then ns.Gamepad.Menu()
     elseif TABS[cmd] ~= nil then
         ns.UI:Show(cmd)
     elseif cmd == "track" or cmd == "tracker" then

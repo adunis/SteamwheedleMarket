@@ -1273,6 +1273,7 @@ local function BuildView()
     p:SetScript("OnSizeChanged", function(self) self:Draw() end)
     p:Hide()
     panel = p
+    PT.padList = p
     return p
 end
 

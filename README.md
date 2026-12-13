@@ -10,6 +10,29 @@ button, a large resizable profession window, profit dots at max skill, cooldowns
 numbers and live cooldown timers for all characters, a gold budget planner, Waylaid Crates and
 Craftsman's Writs tabs at the auction house, and a writ & crate planner.
 
+## WoW Forever Gamepad UI
+
+Enable Gamepad UI in WoW. Bind **Steamwheedle Market menu** in the add-on key
+bindings or put a macro containing `/swm pad` on your controller bar. No button
+is assigned automatically. The menu includes contextual tools at the auction
+house, mailbox, vendor and profession window.
+
+| Button | Action |
+| --- | --- |
+| D-pad | Move the gold outline. Hold to repeat. |
+| A | Select, open the keyboard or adjust a slider. |
+| B | Go back, cancel text entry or release the controller on embedded panels. |
+| X | Right-click a list row or bag item. |
+| Y | Open the Steamwheedle menu. |
+| LB / RB | Scroll up or down. |
+
+Select **Done** to apply text. The built-in keyboard covers single-line fields.
+For multiline exports or imports, use a physical keyboard for clipboard actions.
+Steamwheedle releases the controller in combat and during game confirmation
+dialogs. Gamepad UI keeps the game's bag and bank controls. The Market Bags
+page provides item values, rules and Clean up. Switching back to keyboard
+and mouse restores the saved bag preference.
+
 ## Third-party parts
 
 - `Data/WritPathData.lua` and `Market/WritInvest.lua` are adapted from **WritPath** by eekanti

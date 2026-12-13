@@ -15,6 +15,7 @@ ns.BagBadges = Badges
 -- Native slots may already be decorated while parked behind the custom bags.
 local labels = setmetatable({}, { __mode = "k" })
 local function On()
+    if ns.Gamepad and ns.Gamepad.Enabled() then return false end
     local b = ns.db and ns.db.settings and ns.db.settings.bags
     return not (b and (b.badges == false or b.vanilla == true))
 end

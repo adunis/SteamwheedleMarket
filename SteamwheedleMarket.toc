@@ -115,6 +115,7 @@ Bags\BagData.lua
 # Interface
 UI\Skin.lua
 UI\Widgets.lua
+UI\Gamepad.lua
 UI\Chart.lua
 UI\Tooltip.lua
 UI\TrainerTooltip.lua

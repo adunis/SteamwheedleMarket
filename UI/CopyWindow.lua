@@ -67,7 +67,7 @@ function C.Show(title, intro, text, extraLabel, extraFn)
     local eb = f.area.edit
     eb:SetText(C.text)
     eb:SetCursorPosition(0)
-    eb:SetFocus()
+    if not ns.Gamepad.Enabled() then eb:SetFocus() end
     eb:HighlightText()
 end
 

@@ -510,7 +510,7 @@ function UI:Create()
         local ws = WinSettings()
         if not ws.fade and f:GetAlpha() == (ws.alpha or 1) then return end
         local target = ws.alpha or 1
-        if ws.fade and not f:IsMouseOver() and not (ns.Tutorial and ns.Tutorial.active) then target = math.min(target, ws.fadeAlpha or 0.35) end
+        if ws.fade and not ns.Gamepad.Enabled() and not f:IsMouseOver() and not (ns.Tutorial and ns.Tutorial.active) then target = math.min(target, ws.fadeAlpha or 0.35) end
         local a = f:GetAlpha()
         if math.abs(a - target) > 0.01 then f:SetAlpha(a + (target - a) * 0.5) end
     end)

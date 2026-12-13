@@ -35,6 +35,7 @@ local PAGES = {
     { key = "crates", label = "Waylaid Crates" },
     { key = "writs", label = "Craftsman's Writs" },
 }
+T.padPages = PAGES
 -- the game's three auction lengths (1, 2, 3); on this client they are 2, 8 and 24 hours
 local DURATIONS = { { 1, "2h" }, { 2, "8h" }, { 3, "24h" } }
 

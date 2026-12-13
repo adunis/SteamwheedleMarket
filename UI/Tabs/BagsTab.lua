@@ -28,8 +28,13 @@ function T:Create(p)
     self.catBy = W.Button(p, 110, "", function() S().catBy = S().catBy == "profession" and "kind" or "profession"; T:Draw() end,
         ns.Tr("Category view groups"), ns.Tr("By kind: the game's own item types (Herb, Cloth, Metal & Stone, Potion...). By profession: which of your professions uses each item."))
     self.catBy:SetPoint("LEFT", self.search, "RIGHT", 8, 0)
-    self.open = W.Button(p, 110, ns.Tr("Open bags"), function() ns.BagWindow.Toggle() end,
-        ns.Tr("Open bags"), ns.Tr("GoldCraftForever's own bag window, with the same two views. Settings > Bags decides whether B opens it."))
+    if ns.Gamepad.Enabled() then
+        self.open = W.Button(p, 110, ns.Tr("Clean up"), function() ns.BagWindow.Cleanup(ns.BagData.BagList()) end,
+            ns.Tr("Clean up"), "Combine stacks and sort your bags. Use the gamepad inventory to use items.")
+    else
+        self.open = W.Button(p, 110, ns.Tr("Open bags"), function() ns.BagWindow.Toggle() end,
+            ns.Tr("Open bags"), ns.Tr("GoldCraftForever's own bag window, with the same two views. Settings > Bags decides whether B opens it."))
+    end
     self.open:SetPoint("TOPRIGHT", 0, 0)
     self.summary = W.FS(p, "GameFontHighlight", "RIGHT")
     self.summary:SetPoint("RIGHT", self.open, "LEFT", -12, 0)
@@ -75,6 +80,7 @@ local function Icon(self, i)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
+    b.padRight = true
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", function(self2, mouse)
         local it = self2.it

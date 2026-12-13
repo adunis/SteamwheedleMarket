@@ -11,4 +11,7 @@
 	<Binding name="GOLDCRAFTFOREVER_EXPORT" category="ADDONS">
 		GoldCraftForever_Export()
 	</Binding>
+	<Binding name="STEAMWHEEDLE_MENU" category="ADDONS">
+		Steamwheedle_OpenMenu()
+	</Binding>
 </Bindings>
