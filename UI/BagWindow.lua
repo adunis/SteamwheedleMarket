@@ -367,12 +367,17 @@ local function NewWin(cfg)
         local shown = {}
         for _, bl in ipairs(blocks) do shown[#shown + 1] = bl.sec.def.key end
         if s.showEmpty ~= false and free > 0 then blocks[#blocks + 1] = { empty = true, n = 1 } end
+        -- Reserve room for the profession name even for a single stack.
+        local function blockCols(bl, limit)
+            local minimum = bl.sec and bl.sec.def.base == "craft" and 6 or 3
+            return math.min(limit, math.max(bl.n, minimum))
+        end
         -- how tall the groups come out at a given width
         local function Measure(w)
             local mc = math.max(3, math.floor((w + GAP) / cell))
             local mx, my, mh = 0, 0, 0
             for _, bl in ipairs(blocks) do
-                local cols = math.min(mc, math.max(bl.n, 3))
+                local cols = blockCols(bl, mc)
                 local bw = cols * cell - GAP
                 local bh = HEAD_H + math.ceil(bl.n / cols) * rowH
                 if mx > 0 and mx + bw > w + 1 then mx, my, mh = 0, my + mh + 6, 0 end
@@ -393,7 +398,7 @@ local function NewWin(cfg)
         local x, y, lineH, hi = 0, 0, 0, 0
         local used = {}
         for _, bl in ipairs(blocks) do
-            local cols = math.min(maxCols, math.max(bl.n, 3))
+            local cols = blockCols(bl, maxCols)
             local bw = cols * cell - GAP
             local rows = math.ceil(bl.n / cols)
             local bh = HEAD_H + rows * rowH
@@ -1456,6 +1461,7 @@ ns.On("PLAYER_MONEY", QueueRefresh)
 ns.On("MERCHANT_SHOW", QueueRefresh)
 ns.On("MERCHANT_CLOSED", QueueRefresh)
 ns.Listen("PRICES_UPDATED", QueueRefresh)
+ns.Listen("RECIPES_UPDATED", QueueRefresh)
 ns.Listen("LOCKS_UPDATED", QueueRefresh)
 ns.Listen("SETTINGS_CHANGED", QueueRefresh)
 ns.On("PLAYERBANKSLOTS_CHANGED", QueueRefresh)

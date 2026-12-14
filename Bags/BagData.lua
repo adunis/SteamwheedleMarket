@@ -1,5 +1,5 @@
 -- GoldCraftForever: what's in your bags, sorted two ways (0.24.0)
---   Auction view: by what to do with it (Shopping for, Sell now, Hold, Craft into, Keep, Vendor,
+--   Auction view: by what to do with it (Shopping for, Sell now, Hold, Craft with a profession, Keep, Vendor,
 --   Junk), with what each stack is worth at your auction house.
 --   Category view: by what it is (Trade goods, Reagents, Consumables, Gear, Quest items, Recipes,
 --   Other, Junk), with item level and upgrade marks on gear.
@@ -34,7 +34,7 @@ B.AUCTION = {
     { key = "plan",   title = "Shopping for",   tag = "PLAN",  color = { 0.56, 0.72, 1.00 }, hint = "today's plan and your list" },
     { key = "sell",   title = "Sell now",       tag = "SELL",  color = { 0.56, 0.88, 0.56 }, hint = "worth posting" },
     { key = "hold",   title = "Hold",           tag = "HOLD",  color = { 0.95, 0.82, 0.50 }, hint = "the price is in a dip" },
-    { key = "craft",  title = "Craft into",     tag = "CRAFT", color = { 0.78, 0.63, 1.00 }, hint = "worth more made into something" },
+    { key = "craft",  title = "Craft with",     tag = "CRAFT", color = { 0.78, 0.63, 1.00 }, hint = "worth more made into something" },
     { key = "keep",   title = "Keep",           tag = "KEEP",  color = { 0.84, 0.86, 0.89 }, hint = "yours to use" },
     { key = "vendor", title = "Vendor",         tag = "VEND",  color = { 0.74, 0.74, 0.74 }, hint = "a vendor pays more" },
     { key = "junk",   title = "Junk",           tag = "JUNK",  color = { 0.62, 0.62, 0.62 }, hint = "grey items" },
@@ -167,10 +167,10 @@ function AuctionGroupRaw(it, want)
     if ns.Locks and ns.Locks.IsLocked(it.id) then return "keep" end
     if want[it.id] then return "plan" end
     if it.bound or it.classID == CLASS.Questitem or it.classID == CLASS.Key then return "keep" end
-    -- crafting materials: the Materials tab's verdict
-    local u = ns.Profit.Uses and ns.Profit.Uses(it.id)
+    -- Bag advice spans all characters, independent of Materials tab filters.
+    local u = ns.Profit.Uses and ns.Profit.Uses(it.id, true)
     local v = u and u.verdict
-    if v == "CRAFT" then return "craft" end
+    if v == "CRAFT" and u.pick then return "craft:" .. u.pick.eco.prof end
     if v == "HOLD" or v == "SAVEUP" then return "hold" end
     if v == "VENDOR" then return "vendor" end
     if v == "SELL" then return "sell" end
@@ -310,7 +310,7 @@ local function ApplyOrder(sections, mode, filter)
     local hidden = prefs.hidden[mode]
     if hidden and next(hidden) and not filter then
         local kept = {}
-        for _, sec in ipairs(sections) do if not hidden[sec.def.key] then kept[#kept + 1] = sec end end
+        for _, sec in ipairs(sections) do if not hidden[sec.def.key] and not (sec.def.base and hidden[sec.def.base]) then kept[#kept + 1] = sec end end
         for i = 1, #sections do sections[i] = kept[i] end
     end
 end
@@ -363,9 +363,16 @@ function B.Build(view, combine, filter, bags)
     local items, free, totalSlots = B.Read(bags)
     local want = view == "auction" and B.Want() or nil
     local byProf = view == "category" and ns.db.settings.bags and ns.db.settings.bags.catBy == "profession"
-    local byKey, sections = {}, {}
+    local byKey, sections, craft = {}, {}, nil
     if view ~= "category" then
-        for i, d in ipairs(B.AUCTION) do d.order = i; byKey[d.key] = { def = d, items = {}, total = 0 }; sections[#sections + 1] = byKey[d.key] end
+        for i, d in ipairs(B.AUCTION) do
+            d.order = i
+            if d.key == "craft" then craft = d
+            else
+                byKey[d.key] = { def = d, items = {}, total = 0 }
+                sections[#sections + 1] = byKey[d.key]
+            end
+        end
     end
     local merged = {}
     local worth = 0
@@ -377,6 +384,13 @@ function B.Build(view, combine, filter, bags)
             if not byKey[def.key] then byKey[def.key] = { def = def, items = {}, total = 0 }; sections[#sections + 1] = byKey[def.key] end
         else
             local g = B.AuctionGroup(it, want)
+            if not byKey[g] then
+                local prof = g:match("^craft:(.+)$")
+                local d = { key = g, base = "craft", title = ns.Tr("Craft with") .. " " .. ns.Tr(prof),
+                            color = craft.color, tag = craft.tag, order = craft.order }
+                byKey[g] = { def = d, items = {}, total = 0 }
+                sections[#sections + 1] = byKey[g]
+            end
             def = byKey[g].def
         end
         local g = def.key
@@ -406,7 +420,10 @@ function B.Build(view, combine, filter, bags)
             end
         end
     end
-    table.sort(sections, function(a, b) return (a.def.order or 0) < (b.def.order or 0) end)
+    table.sort(sections, function(a, b)
+        if a.def.order == b.def.order then return a.def.key < b.def.key end
+        return (a.def.order or 0) < (b.def.order or 0)
+    end)
     ApplyOrder(sections, B.OrderMode(view), filter)
     for _, sec in ipairs(sections) do
         -- the same item always sits together: by item (most valuable first in the Auction view,
@@ -443,7 +460,9 @@ function B.BadgeFor(it)
     if not it then return nil end
     local g = B.AuctionGroup(it, B.Want())
     if g == "keep" then return nil end
-    for _, d in ipairs(B.AUCTION) do if d.key == g then return d end end
+    local prof = g:match("^craft:(.+)$")
+    if prof then g = "craft" end
+    for _, d in ipairs(B.AUCTION) do if d.key == g then return d, prof end end
 end
 
 -- short text under an icon in the category view

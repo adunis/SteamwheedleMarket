@@ -99,4 +99,5 @@ end
 table.insert(ns.onLoad, function() C_Timer.After(2, function() ns.SafeCall("badges", TryRegister) end) end)
 ns.On("ADDON_LOADED", function(name) if name == "Baganator" or name == "BagSmith" then C_Timer.After(1, function() ns.SafeCall("badges", TryRegister) end) end end)
 ns.Listen("PRICES_UPDATED", function() Badges.Refresh() end)
+ns.Listen("RECIPES_UPDATED", function() Badges.Refresh() end)
 ns.Listen("SETTINGS_CHANGED", function() Badges.Refresh() end)

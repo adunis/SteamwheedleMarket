@@ -140,7 +140,7 @@ function T:Draw()
     for _, sec in ipairs(sections) do if #sec.items > 0 then shown[#shown + 1] = sec.def.key end end
     for _, sec in ipairs(sections) do
         if #sec.items > 0 then
-            local cols = math.min(maxCols, math.max(#sec.items, 3))
+            local cols = math.min(maxCols, math.max(#sec.items, sec.def.base == "craft" and 6 or 3))
             local bw = cols * cellW - GAP
             local rows = math.ceil(#sec.items / cols)
             local bh = HEAD_H + 4 + rows * rowH
@@ -155,7 +155,7 @@ function T:Draw()
             h.hint:SetShown(not narrow)
             h.line:SetShown(not narrow)
             local d = sec.def
-            h.tag:SetText(d.tag and ("|cff" .. string.format("%02x%02x%02x", math.floor(d.color[1] * 255), math.floor(d.color[2] * 255), math.floor(d.color[3] * 255)) .. "[" .. d.tag .. "]|r") or "")
+            h.tag:SetText(d.tag and not d.base and ("|cff" .. string.format("%02x%02x%02x", math.floor(d.color[1] * 255), math.floor(d.color[2] * 255), math.floor(d.color[3] * 255)) .. "[" .. d.tag .. "]|r") or "")
             h.title:SetText(d.prof and ns.Tr(d.prof) or ns.Tr(d.title))
             h.gkey, h.gtitle, h.gview, h.gshown = d.key, h.title:GetText(), view, shown
             h.hint:SetText(ns.Tr(d.hint or ""))

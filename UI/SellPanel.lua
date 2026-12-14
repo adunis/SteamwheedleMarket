@@ -32,7 +32,7 @@ function SP.Rows(house)
     local sections = ns.BagData.Build("auction", true, nil, ns.BagData.BagList())
     local rows = {}
     for _, sec in ipairs(sections) do
-        local key = sec.def.key
+        local key = sec.def.base or sec.def.key
         if SHOWN[key] then
             for _, it in ipairs(sec.items) do
                 if not it.bound then
