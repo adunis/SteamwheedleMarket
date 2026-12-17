@@ -141,6 +141,12 @@ function ns.VendorSell(itemID)
     if cached ~= nil then return cached or nil end
     local name, _, _, _, _, _, _, _, _, _, sell = C_Item.GetItemInfo(itemID)
     if name then
+        -- Keep vendor sell values for the local dashboard. Zero is known non-vendor;
+        -- missing/loading data must not be interpreted as a zero-value item.
+        if type(sell) == "number" then
+            ns.db.vendorSell = ns.db.vendorSell or {}
+            ns.db.vendorSell[itemID] = sell
+        end
         sellCache[itemID] = (type(sell) == "number" and sell > 0) and sell or false
         return sellCache[itemID] or nil
     end

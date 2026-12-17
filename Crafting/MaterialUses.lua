@@ -22,6 +22,10 @@ end
 
 -- unfiltered = ignore the window's "Only learned" / "Profitable only" boxes (tooltips)
 local usesCache = {}
+-- One lookup per recipe across this region's characters. A catalogue entry
+-- alone is never evidence that a character can make it.
+local learnedRecipes
+ns.Listen("RECIPES_UPDATED", function() learnedRecipes = nil end)
 for _, msg in ipairs({ "PRICES_UPDATED", "VENDOR_UPDATED", "ITEMS_LOADED", "RECIPES_UPDATED", "SETTINGS_CHANGED", "INVENTORY_UPDATED" }) do
     ns.Listen(msg, function() wipe(usesCache) end)
 end
@@ -37,6 +41,7 @@ end
 function P.ComputeUses(itemID, unfiltered)
     local s = unfiltered and {} or ns.db.settings
     local known = ns.db.known[ns.CharKey()] or {}
+    learnedRecipes = learnedRecipes or ns.RecipeKnownSet("*")
     local u = { itemID = itemID, uses = {} }
     u.sell, u.sellAt = P.SellValue(itemID)
     u.have = ns.ItemCounts(itemID) or 0
@@ -49,7 +54,7 @@ function P.ComputeUses(itemID, unfiltered)
         local eco = rec and P.Recipe(id)
         if eco then
             local row = { eco = eco, id = id, used = 0, other = 0, otherComplete = true,
-                          learned = known[id] == true, anyKnows = ns.AnyCharKnows(id) }
+                          learned = known[id] == true, anyKnows = learnedRecipes[id] == true }
             for i, slot in ipairs(rec.r or {}) do
                 if SlotHas(slot, itemID) then
                     row.used = row.used + slot[1]
@@ -68,7 +73,7 @@ function P.ComputeUses(itemID, unfiltered)
                 if u.sell and u.sell > 0 then row.vsSell = (row.each - u.sell) / u.sell end
             end
             -- the game data lists a few recipes twice (old and new versions): keep one, preferring a learned one
-            local dupKey = (eco.outputID or 0) .. ":" .. eco.name
+            local dupKey = (eco.prof or "") .. ":" .. (eco.outputID or 0) .. ":" .. eco.name
             local prev = u.byKey and u.byKey[dupKey]
             u.byKey = u.byKey or {}
             local include = row.learned or not s.onlyLearned
@@ -77,6 +82,7 @@ function P.ComputeUses(itemID, unfiltered)
             end
             if include and prev then
                 if (row.learned and not prev.learned) or (row.anyKnows and not prev.anyKnows) then
+                    wipe(prev) -- never inherit a price from the unlearned version
                     for k, v in pairs(row) do prev[k] = v end
                 end
                 include = false
@@ -89,16 +95,17 @@ function P.ComputeUses(itemID, unfiltered)
         if a.each and b.each and a.each ~= b.each then return a.each > b.each end
         if a.each and not b.each then return true end
         if b.each and not a.each then return false end
+        if a.eco.name == b.eco.name then return a.id < b.id end
         return a.eco.name < b.eco.name
     end)
 
     for _, r in ipairs(u.uses) do
         if r.each and not u.best then u.best = r end
-        if r.each and r.anyKnows and not u.bestKnown then u.bestKnown = r end
+        if r.each and r.anyKnows and r.eco.prof and r.eco.prof ~= "" and not u.bestKnown then u.bestKnown = r end
     end
 
-    -- the verdict uses the best recipe one of your characters knows; if none, the best overall
-    local pick = u.bestKnown or u.best
+    -- Keep unlearned alternatives in the browser, never in the recommendation.
+    local pick = u.bestKnown
     u.pick = pick
     local beats = pick and pick.each > 0 and (not u.sell or u.sell <= 0 or pick.each >= u.sell * (1 + P.CraftMargin()))
     if beats then
@@ -239,7 +246,6 @@ function P.DescribeUses(u, short)
         if u.verdict == "CRAFT" then
             return "|cff4cd137" .. outName .. "|r -> " .. ns.MoneyShort(pick.each) .. ns.Tr(" per ") .. mine
                 .. (u.sell and u.sell > 0 and ("|cff999999 (selling: " .. ns.MoneyShort(u.sell, true) .. ")|r") or "")
-                .. (pick.anyKnows and "" or "|cff999999 (not learned)|r")
         elseif u.verdict == "HOLD" then
         return "|cffff9933HOLD|r: " .. (u.why or "") .. "."
     elseif u.verdict == "SAVEUP" then
@@ -268,7 +274,6 @@ function P.DescribeUses(u, short)
         if u.sell and u.sell > 0 then
             text = text .. ns.Tr(", vs ") .. ns.MoneyShort(u.sell, true) .. ns.Tr(" selling it (") .. ns.Signed(pick.each - u.sell, true) .. ")"
         end
-        if not pick.anyKnows then text = text .. ns.Tr(".  |cffff9933None of your characters knows this recipe yet.|r") end
         return text .. "."
     elseif u.verdict == "SELL" or u.verdict == "VENDOR" then
         local text = "|cffffd100SELL|r it to " .. where(u.sellAt) .. ns.Tr(" for ") .. ns.MoneyShort(u.sell, true) .. ns.Tr(" each.")
@@ -277,7 +282,7 @@ function P.DescribeUses(u, short)
                 .. " (" .. Recipe(pick) .. ")"
                 .. (pick.each > u.sell and (ns.Tr(", not enough over selling to be worth the time (needs ") .. math.floor(P.CraftMargin() * 100 + 0.5) .. ns.Tr("% more).")) or ".")
         else
-            text = text .. ns.Tr("  Nothing it makes has a price yet.")
+            text = text .. ns.Tr("  No priced recipe learned.")
         end
         return text
     end

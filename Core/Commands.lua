@@ -6,16 +6,19 @@ local HOUSES = { alliance = "Alliance", horde = "Horde", neutral = "Neutral" }
 
 local function Help()
     ns.Print("commands:")
+    print("  |cffffff00/swm writs|r or |cffffff00/writtracker|r - open or close Writ Tracker")
+    print("  |cffffff00/swm pad|r - open the Steamwheedle controller menu in Gamepad UI mode")
     print("  |cffffff00/swm|r — open or close the window (|cffffff00/swm mini|r for mini mode)")
     print("  |cffffff00/swm settings|r — settings   |cffffff00/swm tutorial|r — the walkthrough   |cffffff00/swm changelog|r — what's new")
     print("  |cffffff00/swm alert <item> [below 20c | above 1s | 25%]|r — price alerts, checked on every scan; |cffffff00/swm alerts|r lists them")
     print("  |cffffff00/swm support|r — feedback link, debug info, about; |cffffff00/swm errors|r — errors to copy into a bug report")
     print("  |cffffff00/swm track [amount] [item]|r — the tracker (no item: show or hide it); |cffffff00/swm trade|r — Trade chat deals and customers")
     print("  |cffffff00/swm rule <item> keep | ignore | clear|r — item rules (|cffffff00/swm rule kind Cloth keep|r for a whole kind; no item: list them)")
-    print("  |cffffff00/swm junk|r — at a vendor: sell gray items and materials called SELL (vendor), after a confirmation")
+    print("  |cffffff00/swm junk|r — at a vendor: sell gray items only, after a confirmation")
     print("  |cffffff00/swm lang [auto | en | de | fr | es | pt | ru]|r — the addon's language (takes a /reload)")
     print("  |cffffff00/swm community on | off|r — share auction prices and sales estimates with other GoldCraftForever users (nothing else)")
     print("  |cffffff00/swm blizz|r — Blizzard's hourly auction data (from the companion): which auction houses are yours")
+    print("  |cffffff00/swmtime|r — Rome-date/hour sales filters and the Monday-Sunday selling heatmap")
     print("  |cffffff00/swm gaps|r — items that sell steadily but are short right now (from Blizzard's hourly data)")
     print("  |cffffff00/swm cd|r — cooldown timers for all your characters (transmutes, Mooncloth, Salt Shaker...)")
     print("  |cffffff00/swm plan|r — today's gold plan in chat (|cffffff00/swm plan new|r makes a fresh one)")
@@ -23,6 +26,7 @@ local function Help()
     print("  |cffffff00/swm goal <daily> [weekly]|r — gold goals shown on Home, like /swm goal 2g 10g (or /swm goal off)")
     print("  |cffffff00/swm export [7 | 14 | 30]|r — a report of your week to paste into an AI chat (last 4 are saved)")
     print("  |cffffff00/swm home | recipes | budget | materials | market | shopping | leveling | disenchant | ledger | friends|r — open a tab")
+    print("  |cffffff00/swm group <item> tools | pets | misc | quest | consumable | reagent | trade | gear | auto|r — move an item to another Category view group in your bags")
     print("  |cffffff00/swm lock <item>|r — lock or unlock an item so it can't be sold by accident (no item: list locks)")
     print("  |cffffff00/swm vendor|r — at a merchant: what it charges per item (to check vendor prices)")
     print("  |cffffff00/swm sync|r — share with friends now   |cffffff00/swm reset|r — put the window back in the middle")
@@ -109,6 +113,8 @@ SlashCmdList.GOLDCRAFTFOREVER = function(msg)
     local TABS = { home = true, budget = true, market = true, recipes = true, materials = true, shopping = true, leveling = true, disenchant = true, ledger = true, friends = true }
     if cmd == "" then
         ns.UI:Toggle()
+    elseif cmd == "writs" or cmd == "writtracker" then ns.WritTracker.Toggle()
+    elseif cmd == "pad" then ns.Gamepad.Menu()
     elseif TABS[cmd] ~= nil then
         ns.UI:Show(cmd)
     elseif cmd == "track" or cmd == "tracker" then
@@ -238,6 +244,28 @@ SlashCmdList.GOLDCRAFTFOREVER = function(msg)
             local names = {}
             for lid in pairs(ns.db.locks or {}) do names[#names + 1] = ns.ItemName(lid) end
             ns.Print(#names > 0 and ("Locked: " .. table.concat(names, ", ")) or "Nothing is locked. Alt + left-click an item in your bags, or /swm lock <item link>.")
+        end
+    elseif cmd == "group" then
+        -- LOCAL MODIFICATION (2026-12-17): /swm group <item> <group>: which Category view group an item sits in
+        local BD = ns.BagData
+        local rest, target = arg:match("^(.-)%s*(%a+)$")
+        target = target and target:lower()
+        local id = ns.ParseItemID(rest or "")
+        if not id and rest and rest ~= "" then
+            local want = rest:lower()
+            for _, bags in ipairs({ BD.BagList(), BD.BankList() }) do
+                for _, it in ipairs((BD.Read(bags))) do
+                    if not id and it.name:lower():find(want, 1, true) then id = it.id end
+                end
+            end
+        end
+        local okName = target == "auto"
+        for _, n in ipairs(BD.GROUP_NAMES) do if n == target then okName = true end end
+        if id and okName then
+            BD.SetGroup(id, target ~= "auto" and target or nil)
+            ns.Print(ns.ItemName(id) .. (target == "auto" and ": back to its usual group." or (": now under " .. target .. " in the Category view.")))
+        else
+            ns.Print("Type /swm group <item> " .. table.concat(BD.GROUP_NAMES, " | ") .. " | auto (Shift-click the item into the command).")
         end
     elseif cmd == "vendor" then
         ns.VendorReport()

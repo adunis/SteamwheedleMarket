@@ -35,6 +35,7 @@ local PAGES = {
     { key = "crates", label = "Waylaid Crates" },
     { key = "writs", label = "Craftsman's Writs" },
 }
+T.padPages = PAGES
 -- the game's three auction lengths (1, 2, 3); on this client they are 2, 8 and 24 hours
 local DURATIONS = { { 1, "2h" }, { 2, "8h" }, { 3, "24h" } }
 
@@ -124,6 +125,10 @@ local function BuildForm(page, left)
     d.name:SetPoint("RIGHT", -10, 0)
     d.sub = W.FS(d, "GameFontHighlightSmall")
     d.sub:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -2)
+    d.timing = W.Button(d, 104, "Sales timing", function()
+        if d.item then ns.SalesTimingWindow.Show(d.item, ns.currentHouse) end
+    end)
+    d.timing:SetPoint("TOPRIGHT", -8, -26)
 
     local function Label(text, x, y)
         local fs = W.FS(d, "GameFontHighlightSmall")
@@ -322,6 +327,11 @@ local function Speed(r)
     local market = r.e.sellAt and r.e.sellAt ~= "Vendor" and ns.MarketKey(r.e.sellAt)
     if market and ns.BlizzData then
         if r.rate and r.rate.blizz then r.trust, r.trustWhy = ns.BlizzData.Reliability(r.e.outputID, market) end
+        local interval = ns.BlizzData.Repost(r.e.outputID, market)
+        r.depositText = ns.RepostCostText and ns.RepostCostText(r.e.outputID, r.e.sellAt, interval and interval.hours)
+        r.pressureText = ns.BlizzData.RefreshPressureText(r.e.outputID, market)
+        r.newListingsText = ns.BlizzData.NewListingsText(r.e.outputID, market)
+        r.repostText = ns.BlizzData.RepostText(r.e.outputID, market)
         r.bestText = ns.BlizzData.BestText(r.e.outputID, market)
         r.gap = ns.BlizzData.Gap(r.e.outputID, market)
     end
@@ -445,36 +455,31 @@ local function BuildCraft(page)
             row.cols.roi:SetText(r.roi and ((r.roi >= 0.5 and GREEN or (r.roi >= 0.15 and "|cffffffff" or GRAY)) .. Pct(r.roi) .. "|r") or GRAY .. "-|r")
             row.cols.excl:SetText(ns.ProfTags and ns.ProfTags.ExclText(r.e) or "")
         end,
-        onClick = function(r) T.craftSel = r.id; list:DrawRows(); T.ShowCraft(r) end,
-        -- LOCAL MODIFICATION (2026-12-03): the item it makes, as the game shows it, with what it earns
+        onClick = function(r) GameTooltip:Hide(); T.craftSel = r.id; list:DrawRows(); T.ShowCraft(r) end,
+        -- Compact row preview; SetItemByID would append the full global item analysis.
         onEnter = function(row, r)
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            local ok = r.e.outputID and pcall(GameTooltip.SetItemByID, GameTooltip, r.e.outputID)
-            if not ok then GameTooltip:AddLine(r.e.name or "?", 1, 0.82, 0) end
-            GameTooltip:AddLine(" ")
-            if r.e.profitBuy then GameTooltip:AddDoubleLine(ns.Tr("Profit each"), Signed(r.e.profitBuy), 1, 0.82, 0, 1, 1, 1) end
-            if r.e.sale then GameTooltip:AddDoubleLine(ns.Tr("Sells for (after the cut)"), Money(r.e.sale), 1, 0.82, 0, 1, 1, 1) end
-            if r.perDay then GameTooltip:AddDoubleLine(ns.Tr("Sells a day"), r.perDay >= 10 and tostring(math.floor(r.perDay + 0.5)) or string.format("%.1f", r.perDay), 1, 0.82, 0, 1, 1, 1) end
-            if r.batch then GameTooltip:AddDoubleLine(ns.Tr("Batch now"), string.format("%d: %s", r.batch.crafts, Signed(r.batch.profit)), 1, 0.82, 0, 1, 1, 1) end
-            if r.own then
-                GameTooltip:AddDoubleLine(ns.Tr("Yours sell in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                GameTooltip:AddLine(string.format(ns.Tr("from your own auctions: %d sold in %d sales, posting to sale"), r.own.units, r.own.sales), 0.6, 0.6, 0.6)
-            elseif r.unitHours and r.trust then
-                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                local label = ({ high = ns.Tr("|cff4cd137reliable|r"), medium = ns.Tr("|cffffffffreasonably sure|r"), low = ns.Tr("|cff8c8c8crough, not much data yet|r") })[r.trust]
-                GameTooltip:AddLine(string.format(ns.Tr("Blizzard's hourly data: %s (%s)"), label, r.trustWhy or ""), 0.6, 0.6, 0.6, true)
-            elseif r.unitHours then
-                GameTooltip:AddDoubleLine(ns.Tr("One sells in about"), "~" .. Hours(r.unitHours), 1, 0.82, 0, 1, 1, 1)
-                GameTooltip:AddLine(ns.Tr("rough: estimated from your scans (you haven't sold enough of these yet)"), 0.6, 0.6, 0.6)
+            GameTooltip:ClearLines()
+            GameTooltip:AddLine(r.e.name or "?", 1, 0.82, 0)
+            local function Line(label, value)
+                GameTooltip:AddDoubleLine(label, value, .8, .8, .8, 1, 1, 1)
             end
-            if r.bestText then GameTooltip:AddLine(r.bestText, 0.4, 0.75, 1, true) end
-            if r.gap then GameTooltip:AddLine(ns.BlizzData.GapText(r.gap), 1, 0.6, 0.2, true) end
-            if r.days then GameTooltip:AddDoubleLine(ns.Tr("The batch sells in about"), Hours(r.days * 24), 1, 0.82, 0, 1, 1, 1) end
-            if r.gpd then GameTooltip:AddDoubleLine(ns.Tr("Gold a day"), Signed(r.gpd) .. (r.roi and (GRAY .. "  (" .. Pct(r.roi) .. ns.Tr(" back a day") .. ")|r") or ""), 1, 0.82, 0, 1, 1, 1) end
-            if r.prof then GameTooltip:AddLine(ns.Tr(r.prof), 0.6, 0.6, 0.6) end
-            local cd = ns.Cooldowns and ns.Cooldowns.Describe(r.id)
-            if cd then GameTooltip:AddLine(cd, 0.6, 0.6, 0.6) end
-            GameTooltip:AddLine(ns.Tr("Click: materials and who can craft it"), 0.5, 0.5, 0.5)
+            if r.e.costBuy then Line("Cost / craft", Money(r.e.costBuy)) end
+            if r.e.sale then Line("Sale after cut", Money(r.e.sale)) end
+            if r.e.profitBuy then Line("Profit / craft", Signed(r.e.profitBuy)) end
+            if r.perDay then Line("Estimated demand", string.format("%.1f units/day", r.perDay)) end
+            local b = r.batchInfo
+            if b then Line("Suggested batch", b.cooldown and "On cooldown" or b.stockLimit and "0 - stock cap" or b.none and "Not profitable"
+                or b.crafts and (tostring(b.crafts) .. " crafts") or "Learning") end
+            if r.own and r.unitHours then Line("Your sale time", Hours(r.unitHours)) end
+            local market=r.e.outputID and r.e.sellAt and r.e.sellAt~="Vendor" and ns.MarketKey(r.e.sellAt)
+            local window=market and ns.SalesTiming.SellWindow(r.e.outputID,market)
+            local check=market and ns.BlizzData.Repost(r.e.outputID,market)
+            Line("Sell window",window and window.text or "Learning")
+            Line("Check undercuts",check and (check.text or Hours(check.hours)) or "Learning")
+            if b and b.allowance then Line("Daily stock cap",tostring(b.allowance.target).." units") end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Click for materials, Details and Sales timing.", .6, .6, .6, true)
             GameTooltip:Show()
         end,
         emptyText = function() return ns.Tr("Nothing to show. Scan the auction house for today's prices, or loosen a filter. Recipes appear once you've opened each profession on your characters.") end,
@@ -498,15 +503,35 @@ local function BuildCraft(page)
     d.who = W.FS(d, "GameFontHighlightSmall")
     d.who:SetPoint("TOPLEFT", d.name, "BOTTOMLEFT", 0, -2)
     d.who:SetPoint("RIGHT", -8, 0)
-    d.batch = W.FS(d, "GameFontHighlightSmall")
-    d.batch:SetPoint("TOPLEFT", 8, -42)
+    d.help = W.Button(d, 64, "Details", function() end, "Craft details", function() return d.detailsText or "Select a recipe." end)
+    d.help:SetPoint("TOPRIGHT", -8, -28)
+    d.timing = W.Button(d, 104, "Sales timing", function()
+        if d.row and d.row.e.outputID then ns.SalesTimingWindow.Show(d.row.e.outputID, d.row.e.sellAt) end
+    end)
+    d.timing:SetPoint("RIGHT", d.help, "LEFT", -6, 0)
+    d.timing:Hide()
+    d.scroll = CreateFrame("ScrollFrame", nil, d, "UIPanelScrollFrameTemplate")
+    d.scroll:SetPoint("TOPLEFT", 8, -56)
+    d.scroll:SetPoint("BOTTOMRIGHT", -28, 38)
+    d.body = CreateFrame("Frame", nil, d.scroll)
+    d.body:SetSize(250, 1)
+    d.scroll:SetScrollChild(d.body)
+    d.batch = W.FS(d.body, "GameFontHighlightSmall")
+    d.batch:SetPoint("TOPLEFT", 0, 0)
     d.batch:SetPoint("RIGHT", -8, 0)
     d.batch:SetWordWrap(true)
-    d.mats = W.FS(d, "GameFontHighlightSmall")
+    d.mats = W.FS(d.body, "GameFontHighlightSmall")
     d.mats:SetPoint("TOPLEFT", d.batch, "BOTTOMLEFT", 0, -8)
     d.mats:SetPoint("RIGHT", -8, 0)
     d.mats:SetJustifyV("TOP")
     d.mats:SetWordWrap(true)
+    function d:LayoutContent()
+        self.body:SetWidth(math.max(80, self.scroll:GetWidth()))
+        self.batch:SetHeight(self.batch:GetStringHeight())
+        self.mats:SetHeight(self.mats:GetStringHeight())
+        self.body:SetHeight(self.batch:GetHeight() + self.mats:GetHeight() + 16)
+    end
+    d.scroll:SetScript("OnSizeChanged", function() d:LayoutContent() end)
     d.shop = W.Button(d, 140, ns.Tr("Shop for materials"), function() if d.campFeature then ns.Camp.ShopSession(d.campFeature) elseif d.row then T.ShopFor(d.row) end end, ns.Tr("Shop for materials"),
         ns.Tr("Makes a shopping list of this recipe's auction house materials, each with the most it may cost before the craft stops paying, and searches it."))
     d.shop:SetPoint("BOTTOMLEFT", 8, 8)
@@ -535,6 +560,7 @@ function T.ShowCamp(feature)
     local d = page and page.detail
     if not (d and ns.Camp) then return end
     d.row, d.campFeature = nil, feature
+    d.help:Hide(); d.timing:Hide(); d.detailsText = nil
     T.craftSel = nil
     page.list:DrawRows()
     d.empty:Hide(); d.shop:Show(); d.hist:Hide()
@@ -550,6 +576,7 @@ function T.ShowCamp(feature)
     lines[#lines + 1] = ""
     lines[#lines + 1] = string.format(ns.Tr("Materials cost about %s. Buy them before you place it: \"Shop for materials\" searches them all."), ns.MoneyShort(s.cost))
     d.mats:SetText(table.concat(lines, "\n"))
+    d:LayoutContent(); d.scroll:SetVerticalScroll(0)
 end
 
 -- LOCAL MODIFICATION (2026-12-04): with "Use this character's gold as budget" on, the detail says
@@ -607,9 +634,15 @@ local function BudgetLines(r)
     local e = r.e
     if not (e.lines and #e.lines > 0) then return nil end
     local budget, here = B.SpendableAll()
-    -- how many to look at: the suggested batch, or a few when none pays; never more than your
-    -- cooldowns allow
-    local limit = (r.batchInfo and r.batchInfo.crafts and r.batchInfo.crafts > 0) and r.batchInfo.crafts or 5
+    -- An affordability example must not masquerade as a recommended batch.
+    if not (r.batchInfo and r.batchInfo.crafts and r.batchInfo.crafts > 0) then
+        local reason = r.batchInfo and r.batchInfo.cooldown and "On cooldown"
+            or r.batchInfo and r.batchInfo.stockLimit and "Craft 0: daily stock cap reached"
+            or r.batchInfo and r.batchInfo.none and "No profitable batch"
+            or "Batch size: learning"
+        return { "", "Budget: " .. Money(budget), reason }
+    end
+    local limit = r.batchInfo.crafts
     local ready = ns.Cooldowns and ns.Cooldowns.Charges and ns.Cooldowns.Charges(r.id, nil, true)
     if ready then limit = math.min(limit, ready) end
     local best, bestSrc, bestCost
@@ -618,7 +651,7 @@ local function BudgetLines(r)
         if not complete or cost > budget then break end
         best, bestSrc, bestCost = n, src, cost
     end
-    local L = { "", GOLD .. string.format(ns.Tr("With your budget (%s):"), Money(budget)) .. "|r" }
+    local L = { "", GOLD .. "Available: " .. Money(budget) .. "|r" }
     if ready == 0 then
         L[#L + 1] = GRAY .. ns.Tr("On cooldown for this character.") .. "|r"
         return L
@@ -630,8 +663,8 @@ local function BudgetLines(r)
         return L
     end
     local gold = (e.sale or 0) * best
-    L[#L + 1] = string.format(ns.Tr("Craft %d%s: spend %s, sells for about %s."), best,
-        best == limit and (r.batchInfo and r.batchInfo.crafts == best and GRAY .. ns.Tr(" (the suggested batch)") .. "|r" or "") or "",
+    L[#L + 1] = string.format(ns.Tr("%d crafts%s: cost %s / sale %s"), best,
+        best == limit and (r.batchInfo and r.batchInfo.crafts == best and GRAY .. ns.Tr(" recommended") .. "|r" or "") or "",
         Money(bestCost), Money(gold))
     local bagsL, bankL, mailL, wbL, buyL = {}, {}, {}, {}, {}
     for _, s2 in ipairs(bestSrc) do
@@ -662,55 +695,107 @@ function T.ShowCraft(r)
     local d = page and page.detail
     if not d then return end
     d.row, d.campFeature = r, nil
+    d.help:Show()
+    d.timing:SetShown(r.e.outputID ~= nil and r.e.sellAt ~= "Vendor")
     d.empty:Hide(); d.shop:Show(); d.hist:Show()
     local e = r.e
     d.icon:SetTexture(e.outputID and ns.ItemIcon(e.outputID) or 134400)
     d.name:SetText((e.name or "?") .. GRAY .. "  " .. ns.Tr(r.prof or "") .. "|r")
     local who = ns.WhoKnows(r.id) or {}
     d.who:SetText(#who > 0 and (GRAY .. ns.Tr("Known by ") .. "|r" .. table.concat(who, ", ")) or "")
-    local PT = ns.ProfTags
     local b = r.batchInfo
-    local text = PT and PT.BatchText(b) or ""
-    local excl = PT and PT.ExclLines(e) or {}
-    -- LOCAL MODIFICATION: the cooldown and how many are ready
-    local cdLine = ns.Cooldowns and ns.Cooldowns.Describe(r.id)
-    if cdLine then
-        local ready, within = ns.Cooldowns.Charges(r.id, 2 * 86400)
-        cdLine = "\n" .. GRAY .. cdLine .. string.format(ns.Tr("; %d ready now, %d in the next 2 days"), ready or 0, within or 0) .. "|r"
+    local batch = not b and "Unknown" or b.noRate and "Learning" or b.cooldown and "On cooldown"
+        or b.stockLimit and "Craft 0 - daily stock cap" or b.none and "No profitable batch" or string.format("%d crafts (%d units)", b.crafts or 1, b.units or (b.crafts or 1)*e.qty)
+    local market = e.outputID and e.sellAt and e.sellAt ~= "Vendor" and ns.MarketKey(e.sellAt)
+    local B = ns.BlizzData
+    local interval = market and B and B.Repost(e.outputID, market)
+    local arrivals = market and B and B.NewListings(e.outputID, market)
+    local peak = market and ns.SalesTiming and ns.SalesTiming.SellWindow(e.outputID, market)
+    local deposit, estimated
+    if e.outputID and e.sellAt and ns.DepositUnit then deposit, estimated = ns.DepositUnit(e.outputID, e.sellAt) end
+    local summary = { GOLD .. "CRAFT" .. "|r", "Batch: " .. batch,
+        "Cost: " .. (e.costBuy and Money(e.costBuy) or "?") .. "   Sale: " .. (e.sale and Money(e.sale) or "?"),
+        "Profit / craft: " .. (e.profitBuy and Signed(e.profitBuy) or "?"),
+        "", GOLD .. "MARKET" .. "|r" }
+    summary[#summary+1] = "Demand: " .. (r.perDay and string.format("~%.0f/day",r.perDay) or "Learning")
+    if arrivals then summary[#summary+1] = string.format("Listings: %s   New/reposts: %.1f/h",tostring(arrivals.listings or "?"),arrivals.perHour) end
+    summary[#summary+1] = "Sell window: " .. (peak and peak.text or "Learning")
+    summary[#summary+1] = interval and ("Check undercuts: " .. (interval.text or Hours(interval.hours))) or "Check undercuts: learning"
+    summary[#summary+1] = "Repost only if undercut; check deposit."
+    if b and b.allowance then
+        local a=b.allowance
+        summary[#summary+1] = string.format("24h cap: %d units; already own %d + posted %d",a.target,a.owned,a.posted)
+        summary[#summary+1] = string.format("Post cap: %d more units; restock after sales.",math.max(0,a.target-a.posted))
     end
-    -- LOCAL MODIFICATION (2026-12-05): how fast the gold comes back
-    local speed = ""
-    if r.gpd then
-        local fmt = r.own and ns.Tr("Yours sell in about %s. Gold back: %s a day")
-            or (r.trust == "high" and ns.Tr("One sells in about %s (reliable: Blizzard's hourly data). Gold back: %s a day"))
-            or (r.trust == "medium" and ns.Tr("One sells in about %s (Blizzard's hourly data). Gold back: %s a day"))
-            or ns.Tr("One sells in about ~%s (rough). Gold back: %s a day")
-        speed = "\n" .. string.format(fmt, Hours(r.unitHours), Signed(r.gpd))
-            .. (r.roi and string.format(ns.Tr(", %s of what it costs a day"), Pct(r.roi)) or "") .. "."
+    if deposit then summary[#summary+1] = "24h deposit / unit: " .. (estimated and "~" or "") .. Money(deposit) end
+    d.batch:SetText(table.concat(summary, "\n"))
+    local details = { GOLD .. "PROFIT & BATCH|r",
+        "Profit uses today's material quotes; sale is after AH cut." }
+    if b and b.cooldown then
+        details[#details+1] = "No batch available: recipe is on cooldown."
+    elseif b and b.stockLimit then
+        details[#details+1] = "Craft 0: existing stock or low demand fills the daily cap."
+    elseif b and b.none then
+        details[#details+1] = b.short and "Not enough listed materials for a profitable batch."
+            or "No profitable batch after allowing for higher material prices and undercutting."
+        details[#details+1] = "A positive single-craft quote is not a batch recommendation."
+    elseif b and b.noRate then
+        details[#details+1] = "Batch size needs more sales observations."
+    elseif b and b.crafts then
+        details[#details+1] = string.format("Suggested: %d crafts; profit %s; cost %s.",b.crafts,Signed(b.profit or 0),Money(b.capital or 0))
+        if b.days then details[#details+1] = string.format("Estimated batch sell-through: %.1f days.",b.days) end
     end
-    if r.bestText then speed = speed .. "\n|cff66bbff" .. r.bestText .. "|r" end
-    if r.gap then speed = speed .. "\n|cffff9933" .. ns.BlizzData.GapText(r.gap) .. "|r" end
-    d.batch:SetText(GOLD .. ns.Tr("Craft now: ") .. "|r" .. (text or "") .. speed .. (cdLine or "") .. (#excl > 0 and ("\n" .. table.concat(excl, "\n")) or ""))
-    local crafts = b and b.crafts or 1
-    local lines = { GOLD .. string.format(ns.Tr("Materials for %d craft%s:"), crafts, crafts == 1 and "" or "s") .. "|r" }
-    for _, line in ipairs(e.lines or {}) do
-        local m = line.m
-        local from = m.buyFrom == "Craft" and ns.Tr("craft it") or (m.buyFrom == "Vendor" and ns.Tr("vendor") or (m.buyFrom and ns.Tr(m.buyFrom) or "?"))
-        local max = m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" and MaxFor(e, line)
-        lines[#lines + 1] = string.format("%dx %s  %s %s%s", line.qty * crafts, ns.ItemName(m.itemID) or "?",
-            m.buyUnit and Money(m.buyUnit) or GRAY .. "?|r", GRAY .. from .. "|r",
-            max and (GRAY .. "  " .. ns.Tr("max ") .. "|r" .. Money(max)) or "")
-        -- LOCAL MODIFICATION (2026-12-05): when it's usually cheapest (Blizzard's hourly data)
-        if ns.BlizzData and m.buyFrom and m.buyFrom ~= "Vendor" and m.buyFrom ~= "Craft" then
-            local bt = ns.BlizzData.BuyTimeText(m.itemID, ns.MarketKey(m.buyFrom))
-            if bt then lines[#lines + 1] = "    |cff66bbff" .. bt .. "|r" end
-        end
+    if b and b.allowance then
+        local a=b.allowance
+        details[#details+1]=string.format("Planning cap: %.0f%% of one day's demand (%d units).",a.share*100,a.target)
+        details[#details+1]=string.format("Less %d owned + %d recently recorded on AH = %d units room.",a.owned,a.posted,a.room)
+        if a.busy then details[#details+1]="Cap reduced: frequent new listings/reposts." end
+        if a.crowded then details[#details+1]="Cap reduced: at least two days of market supply." end
+        details[#details+1]="Uses saved account stock and AH records up to 30 minutes old."
+        if a.stale then details[#details+1]="Older AH records excluded: refresh My auctions." end
+        details[#details+1]="A cautious limit, not a predicted share. Recheck after sales."
     end
-    lines[#lines + 1] = ""
-    lines[#lines + 1] = string.format(ns.Tr("Sells for %s (%s), profit %s each."), e.sale and Money(e.sale) or "?", ns.Tr(e.sellAt or "?"), Signed(e.profitBuy or 0))
-    local ok, extra = pcall(BudgetLines, r)
-    if ok and extra then for _, l in ipairs(extra) do lines[#lines + 1] = l end end
-    d.mats:SetText(table.concat(lines, "\n"))
+    details[#details+1] = ""; details[#details+1] = GOLD .. "COMPETITION|r"
+    if arrivals then
+        details[#details+1] = string.format("%s listings; %.1f new/reposts per hour.",tostring(arrivals.listings or "?"),arrivals.perHour)
+        if arrivals.refresh24 then details[#details+1] = string.format("Daily arrivals equal %.1fx the current listings.",arrivals.refresh24) end
+        details[#details+1] = string.format("Based on %.0f watched hours; includes your posts.",arrivals.hours)
+    else details[#details+1] = "Waiting for listing comparisons." end
+    if r.market then details[#details+1] = "Supply: " .. (({under="Low",rare="Rare",over="High",common="Normal"})[r.market] or r.market) .. "." end
+    if r.excl then details[#details+1] = string.format("Exclusivity: %d/100 (recipe, skill, materials, listings).",r.excl) end
+    details[#details+1] = ""; details[#details+1] = GOLD .. "TIMING & DEPOSIT|r"
+    if interval then details[#details+1] = "Check price every " .. (interval.text or Hours(interval.hours)) .. "; cancel only if needed." end
+    if peak then
+        details[#details+1]="Best observed window: "..peak.text
+        if not peak.stale then details[#details+1]="List near the start; inspect your price before cancelling." end
+        if peak.early then details[#details+1]="Early weekday evidence; not yet repeated across weeks." end
+        if peak.legacy then details[#details+1]="All weekdays combined; older buckets use Rome's current offset." end
+    end
+    if deposit then
+        details[#details+1] = "24h deposit: " .. (estimated and "~" or "") .. Money(deposit) .. " per unit; refunded on sale."
+        local cost = interval and ns.RepostCost and ns.RepostCost(e.outputID,e.sellAt,interval.hours,1)
+        if cost and cost.lost then details[#details+1] = string.format("If cancelled every check: %d/day, %s lost per unit.",cost.cancels,Money(cost.lost)) end
+    end
+    details[#details+1] = "Sales are estimates, not your personal sale chance."
+    details[#details+1] = "Sales timing opens the weekday/hour heatmap."
+    local crafts = b and b.crafts and math.max(1,b.crafts) or 1
+    local lines = { GOLD .. string.format("MATERIALS - %d craft%s",crafts,crafts==1 and "" or "s") .. "|r" }
+    for _,line in ipairs(e.lines or {}) do
+        local m=line.m
+        local from = m.buyFrom=="Craft" and "Craft" or m.buyFrom=="Vendor" and "Vendor" or m.buyFrom or "?"
+        lines[#lines+1] = string.format("%dx %s",line.qty*crafts,ns.ItemName(m.itemID) or "?")
+        lines[#lines+1] = GRAY .. "  " .. from .. " |r" .. (m.buyUnit and Money(m.buyUnit*line.qty*crafts) or "?") .. GRAY .. " total|r"
+    end
+    local ok,extra=pcall(BudgetLines,r)
+    if ok and extra then
+        lines[#lines+1]="";lines[#lines+1]=GOLD.."BUDGET|r"
+        -- Only the balance and recommendation belong in the compact card.
+        if extra[2] then lines[#lines+1]=extra[2] end
+        if extra[3] then lines[#lines+1]=extra[3] end
+    end
+    d.detailsText=table.concat(details,"\n")
+    d.mats:SetText(table.concat(lines,"\n"))
+    d:LayoutContent(); d.scroll:SetVerticalScroll(0)
 end
 ns.Listen("BUDGET_GOLD_CHANGED", function()
     local d = T.craftPage and T.craftPage.detail
@@ -917,15 +1002,20 @@ end
 
 local function WritRows()
     local st = FavorState("writs")
-    local out = {}
+    local out, done, total = {}, 0, 0
     for _, r in ipairs(ns.Favor.Writs()) do
-        local ok = true
+        if r.questID then
+            total = total + 1
+            if r.done then done = done + 1 end
+        end
+        local ok = st.completion == "all" or (st.completion == "done" and r.done)
+            or (st.completion ~= "done" and not r.done)
         if st.tier and r.tier ~= st.tier then ok = false end
         if st.mine and not r.have then ok = false end
         if st.listed and not r.writPrice and not r.have then ok = false end
         if ok then out[#out + 1] = r end
     end
-    return out
+    return out, done, total
 end
 
 local function BuildWrits(page)
@@ -933,7 +1023,22 @@ local function BuildWrits(page)
     local st = FavorState("writs")
     local title = W.FS(page, "GameFontNormal")
     title:SetPoint("TOPLEFT", 6, -4)
-    title:SetText(ns.Tr("Supply faction reputation for the least gold"))
+    page.progress = title
+    page.tracker = W.Button(page, 108, "Writ Tracker", function() ns.WritTracker.Show() end,
+        "Writ Tracker", "Open your character's writ history in a separate window.")
+    page.tracker:SetPoint("TOPLEFT", 196, 1)
+    page.completion = W.Button(page, 122, "", function(self)
+        local function choose(mode)
+            st.completion = mode
+            T.FillWrits()
+        end
+        W.PopupMenu(self, {
+            { text = "Remaining", checked = not st.completion, func = function() choose(nil) end },
+            { text = "Completed", checked = st.completion == "done", func = function() choose("done") end },
+            { text = "All writs", checked = st.completion == "all", func = function() choose("all") end },
+        })
+    end, "Writ history", "Each writ can only be turned in once per character.")
+    page.completion:SetPoint("TOPLEFT", 310, 1)
     local mine = W.Check(page, "Only writs I have", function() return st.mine end, function(v) st.mine = v or nil; T.FillWrits() end)
     mine:SetPoint("TOPLEFT", 4, -22)
     local listed = W.Check(page, "Only writs for sale", function() return st.listed end, function(v) st.listed = v or nil; T.FillWrits() end,
@@ -968,6 +1073,13 @@ local function BuildWrits(page)
         isSelected = function(r) return T.writSel == r.item end,
         fill = function(row, r)
             row.cols.name:SetText((TIER_COLOR[r.tier] or "") .. (r.count > 1 and (r.count .. " ") or "") .. r.item .. "|r" .. (r.have and (GOLD .. "  " .. ns.Tr("have") .. "|r") or ""))
+            if r.done then
+                row.cols.rep:SetText("-")
+                row.cols.item:SetText("-")
+                row.cols.writ:SetText(GREEN .. "Done|r")
+                row.cols.per:SetText("-")
+                return
+            end
             row.cols.rep:SetText(r.rep and tostring(r.rep) or GRAY .. "?|r")
             if r.via == "have" then row.cols.item:SetText(GREEN .. ns.Tr("yours") .. "|r")
             else row.cols.item:SetText(r.turnIn and (Money(r.turnIn) .. (r.via == "craft" and (GRAY .. " c|r") or "")) or GRAY .. ns.Tr("not listed") .. "|r") end
@@ -979,7 +1091,8 @@ local function BuildWrits(page)
             GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
             if r.writID then pcall(GameTooltip.SetItemByID, GameTooltip, r.writID) elseif r.itemID then pcall(GameTooltip.SetItemByID, GameTooltip, r.itemID) else GameTooltip:AddLine(r.item) end
             local where = ns.Favor.Where(r)
-            if where then GameTooltip:AddLine(ns.Tr("Deliver to ") .. where, 1, 0.82, 0, true) end
+            if r.done then GameTooltip:AddLine("Already completed on this character.", .5, 1, .6)
+            elseif where then GameTooltip:AddLine(ns.Tr("Deliver to ") .. where, 1, 0.82, 0, true) end
             GameTooltip:Show()
         end,
         emptyText = function() return ns.Tr("Nothing matches the filters.") end,
@@ -1001,6 +1114,12 @@ function T.ShowWrit(r)
     d.icon:SetTexture((r.writID and ns.ItemIcon(r.writID)) or (r.itemID and ns.ItemIcon(r.itemID)) or 134400)
     d.name:SetText((TIER_COLOR[r.tier] or "") .. (r.writName or ("Craftsman's Writ: " .. r.item)) .. "|r")
     d.sub:SetText(GRAY .. TierText(r.tier) .. GRAY .. (r.rep and string.format(ns.Tr(" - %d reputation"), r.rep) or "") .. "|r")
+    if r.done then
+        d.sub:SetText(GREEN .. "Completed|r")
+        d.text:SetText("You have already turned in this writ on this character. It cannot be repeated and is excluded from the planner.")
+        d:Buttons({})
+        return
+    end
     local lines = {}
     local where = ns.Favor.Where(r)
     lines[#lines + 1] = GOLD .. ns.Tr("Deliver to: ") .. "|r" .. (where or (GRAY .. ns.Tr("not known yet") .. "|r"))
@@ -1035,7 +1154,19 @@ function T.FillWrits()
     local st = FavorState("writs")
     page.mine:Refresh(); page.listed:Refresh()
     page.tier:SetText(st.tier and TierText(st.tier) or ns.Tr("All tiers"))
-    page.list:SetItems(WritRows())
+    local rows, done, total = WritRows()
+    page.progress:SetText(string.format("%d/%d done   %d left", done, total, total - done))
+    page.completion:SetText((st.completion == "done" and "Completed" or st.completion == "all" and "All writs" or "Remaining") .. " " .. ns.Arrow("down"))
+    page.list:SetItems(rows)
+    if T.writSel then
+        local selected
+        for _, r in ipairs(rows) do if r.item == T.writSel then selected = r; break end end
+        if selected then T.ShowWrit(selected)
+        else
+            T.writSel = nil
+            page.detail:Clear("Select a writ to see its details.")
+        end
+    end
     T.FavorStatus(page, "writ")
 end
 
@@ -1099,7 +1230,7 @@ local function BuildInvest(page)
             { text = ns.Tr(FOCUS_TEXT.rep), checked = st.focus == "rep", func = function() st.focus = "rep"; T.RunPlan() end },
             { text = ns.Tr(FOCUS_TEXT.favor), checked = st.focus == "favor", func = function() st.focus = "favor"; T.RunPlan() end },
         })
-    end, ns.Tr("Focus"), ns.Tr("Reputation: Craftsman's Writs for your supply faction (Journeyman 75, Expert 125, Artisan 200 rep each, once a day each).\nMerchant's Favor: Waylaid Crates filled with a bundle and handed in at the supply camp."))
+    end, ns.Tr("Focus"), ns.Tr("Reputation: Craftsman's Writs for your supply faction (Journeyman 75, Expert 125, Artisan 200 rep each, once per character).\nMerchant's Favor: Waylaid Crates filled with a bundle and handed in at the supply camp."))
     page.focus:SetPoint("LEFT", page.mins, "RIGHT", 14, 0)
     page.bags = W.Check(page, "Count my bags", function() return st.bags end, function(v) st.bags = v; T.RunPlan() end,
         "Count my bags", "What this character already has (writs, crates, the items they ask for) is used first and costs nothing.")
@@ -1156,7 +1287,7 @@ local function BuildZonePicker(page)
     z:SetFrameLevel(page.box:GetFrameLevel() + 20)
     local bg = z:CreateTexture(nil, "BACKGROUND", nil, -1)
     bg:SetAllPoints()
-    bg:SetColorTexture(0.06, 0.05, 0.04, 0.97)
+    bg:SetColorTexture(0.06, 0.05, 0.04, 1)
     z:EnableMouse(true)
     local function Set(on) st.zoneFilter = on or nil end
     local all = W.Button(z, 110, ns.Tr("All zones"), function() Set(false); T.FillZones() end,
@@ -1173,8 +1304,8 @@ local function BuildZonePicker(page)
     local done = W.Button(z, 80, ns.Tr("Done"), function() T.ToggleZones() end)
     done:SetPoint("TOPRIGHT", -8, -6)
     z.hint = W.FS(z, "GameFontDisableSmall", "LEFT")
-    z.hint:SetPoint("LEFT", none, "RIGHT", 10, 0)
-    z.hint:SetPoint("RIGHT", done, "LEFT", -8, 0)
+    z.hint:SetPoint("TOPLEFT", 12, -32)
+    z.hint:SetPoint("RIGHT", -12, 0)
     z.checks = {}
     local zones = ns.WritInvest.Zones()
     local perCol = math.ceil(#zones / 4)
@@ -1182,13 +1313,17 @@ local function BuildZonePicker(page)
     for i, info in ipairs(zones) do
         col = math.floor((i - 1) / perCol)
         row = (i - 1) % perCol
-        local c = W.Check(z, info.name, function() return st.zoneFilter and st.zones and st.zones[info.map] end, function(v)
+        local c = W.Check(z, info.name, function() return not st.zoneFilter or (st.zones and st.zones[info.map]) end, function(v)
             st.zones = st.zones or {}
-            if not st.zoneFilter then st.zones = {}; Set(true) end
+            if not st.zoneFilter then
+                st.zones = {}
+                for _, zone in ipairs(zones) do st.zones[zone.map] = true end
+                Set(true)
+            end
             st.zones[info.map] = v or nil
             T.FillZones()
         end, info.name, info.continent)
-        c:SetPoint("TOPLEFT", 8 + col * 188, -34 - row * 20)
+        c:SetPoint("TOPLEFT", 8 + col * 188, -52 - row * 20)
         z.checks[#z.checks + 1] = c
     end
     z:Hide()
@@ -1201,7 +1336,7 @@ function T.FillZones()
     if not z then return end
     for _, c in ipairs(z.checks) do c:Refresh() end
     local st = PlanState()
-    z.hint:SetText(st.zoneFilter and T.ZonesText() or ns.Tr("All zones count. Tick zones to plan only with those."))
+    z.hint:SetText(st.zoneFilter and T.ZonesText() or ns.Tr("All zones selected. Untick zones to exclude them, or choose None to start empty."))
     page.zonesBtn:SetText(T.ZonesText() .. " " .. ns.Arrow("down"))
 end
 
@@ -1213,6 +1348,11 @@ function T.ToggleZones()
         page.zones:Hide()
         T.RunPlan()
     else
+        -- ScrollFrame edit text can render above sibling frames on this client.
+        -- Replace the result view while choosing zones instead of painting over it.
+        page.out:Hide()
+        page.shop:SetEnabled(false)
+        page.pin:SetEnabled(false)
         page.zones:Show()
         T.FillZones()
     end
@@ -1221,6 +1361,8 @@ end
 function T.RunPlan()
     local page = T.investPage
     if not page then return end
+    if page.zones then page.zones:Hide() end
+    page.out:Show()
     local st = PlanState()
     page.gold:SetQuietly(tostring(st.gold)); page.mins:SetQuietly(tostring(st.minutes))
     page.focus:SetText(ns.Tr(FOCUS_TEXT[st.focus]))
@@ -1436,6 +1578,10 @@ local function Build()
     main:SetScript("OnClick", function() ns.SafeCall("main window", function() ns.UI:Toggle() end) end)
     ns.Widgets.Tip(main, ns.BRAND or "Steamwheedle Market", ns.Tr("Open or close the main window: your plan, recipes, materials, budget and ledger."))
     T.mainButton = main
+    local timing = ns.Widgets.Button(ah, 100, "Sales timing", function() ns.SalesTimingWindow.Show() end)
+    timing:SetPoint("RIGHT", main, "LEFT", -6, 0)
+    timing:SetFrameLevel(main:GetFrameLevel())
+    T.timingButton = timing
 
     -- the buttons beside the auction house that the tabs replace (main window, My auctions, sell
     -- panel) go away; Full Scan and Shopping run stay

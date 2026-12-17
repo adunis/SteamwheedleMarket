@@ -5,7 +5,7 @@
 -- Commons Attribution-NonCommercial-ShareAlike 4.0 license (CC BY-NC-SA 4.0,
 -- https://creativecommons.org/licenses/by-nc-sa/4.0/); this file is shared under the same license.
 -- What comes from WritPath: the data (Data/WritPathData.lua), the reputation per writ tier, the coin
--- pouch guesses, each writ once a day, crates picked greedily by the cheapest gold per Favor and its
+-- pouch guesses, each writ once per character, crates picked greedily by the cheapest gold per Favor and its
 -- hand-in camp. What's changed: you give a gold budget and a time budget instead of a target, prices
 -- are Steamwheedle's (your scans and the crate/writ searches, crafting when cheaper), and travel is
 -- WritPath's real route time when WritPath is loaded, otherwise a rough estimate from map distance.
@@ -125,9 +125,6 @@ local function Customer(writID, rec)
     return C[tostring(writID)] or (rec.c and C[rec.c]) or nil
 end
 
-local function Done(q)
-    return q and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(q) or false
-end
 local function InLog(q)
     return q and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(q) ~= nil or false
 end
@@ -232,11 +229,13 @@ function WI.PlanNow(o)
         return plan
     end
 
-    -- reputation: writs, each once a day (WritPath)
+    -- reputation: writs, each once per character (WritPath)
     local cands = {}
+    plan.writCount = 0
     for writID, rec in pairs(ns.WP.Writs) do
+        plan.writCount = plan.writCount + 1
         local cu = Customer(writID, rec)
-        if Done(rec.q) then plan.skipped.done = plan.skipped.done + 1
+        if F.WritDone(rec.q) then plan.skipped.done = plan.skipped.done + 1
         elseif o.zones and not (cu and cu.map and o.zones[cu.map]) then plan.skipped.zone = plan.skipped.zone + 1
         else
             cands[#cands + 1] = { writID = writID, rec = rec, rep = REP[rec.tier] or 0, pouch = POUCH_GUESS[rec.tier] or 0,
@@ -355,7 +354,11 @@ function WI.Text(plan)
     local function A(s) L[#L + 1] = s or "" end
     local net = plan.spend - plan.back
     if #plan.picks == 0 then
+        if plan.writCount and plan.writCount > 0 and plan.skipped.done == plan.writCount then
+            return G .. string.format("All %d writs completed on this character.", plan.writCount) .. "|r"
+        end
         A(GOLD .. ns.Tr("Nothing fits.") .. "|r")
+        if plan.skipped.done > 0 then A(string.format("%d completed writs excluded.", plan.skipped.done)) end
         if plan.skipped.noPrice > 0 then
             A(string.format(ns.Tr("%d writs have no price yet: open the Craftsman's Writs tab (it searches the auction house) or do a Full Scan, then plan again."), plan.skipped.noPrice))
         end
@@ -414,9 +417,9 @@ function WI.Text(plan)
             if cu and cu.patrol then A("     " .. GRAY .. cu.patrol .. "|r") end
         end
         A("")
-        A(GRAY .. ns.Tr("Each writ can be done once a day. Coin pouches are a guess (WritPath's averages).") .. "|r")
+        A(GRAY .. ns.Tr("Each writ can be done once per character. Coin pouches are a guess (WritPath's averages).") .. "|r")
         if plan.skipped.zone > 0 then A(GRAY .. string.format(ns.Tr("%d writs are outside the zones you picked."), plan.skipped.zone) .. "|r") end
-        if plan.skipped.done > 0 then A(GRAY .. string.format(ns.Tr("%d writs already done today are left out."), plan.skipped.done) .. "|r") end
+        if plan.skipped.done > 0 then A(GRAY .. string.format(ns.Tr("%d completed writs excluded."), plan.skipped.done) .. "|r") end
         if plan.skipped.noPrice > 0 then A(GRAY .. string.format(ns.Tr("%d writs have no price yet (not seen on the auction house): searching on the Craftsman's Writs tab finds more."), plan.skipped.noPrice) .. "|r") end
     end
     A(GRAY .. (plan.realTravel and ns.Tr("Travel times: WritPath's routes.") or ns.Tr("Travel times: a rough guess from map distance (load WritPath for real routes).")) .. "|r")

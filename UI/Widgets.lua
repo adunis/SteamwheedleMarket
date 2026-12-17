@@ -330,6 +330,7 @@ function W.ListView(parent, columns, opts)
     function lv:NewRow()
         local r = CreateFrame("Button", nil, self)
         r:SetHeight(self.rowH)
+        r.padRight = true
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         r.sel = r:CreateTexture(nil, "BACKGROUND")

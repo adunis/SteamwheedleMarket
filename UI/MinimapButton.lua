@@ -16,7 +16,7 @@ local function Menu(owner)
         { text = ns.Tr("Mini mode"), func = function() ns.Mini.Toggle() end },
         -- LOCAL MODIFICATION (2026-12-05): cooldown timers for all characters
         { text = ns.Tr("Cooldown timers"), func = function() ns.CooldownTimers.Toggle() end },
-        -- LOCAL MODIFICATION: the Tracker entry is gone (tracker window switched off)
+        { text = "Writ Tracker", func = function() ns.WritTracker.Toggle() end },
         { text = ns.Tr("Today's plan"), func = function() ns.LoginPlan.Toggle() end },
         { text = ns.Tr("Trade chat deals"), func = function() ns.TradeChat.Toggle() end },
         { text = ns.Tr("Export for AI"), func = function() ns.ExportWindow.Show() end },

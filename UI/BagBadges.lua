@@ -12,9 +12,12 @@ local _, ns = ...
 local Badges = {}
 ns.BagBadges = Badges
 
+-- Native slots may already be decorated while parked behind the custom bags.
+local labels = setmetatable({}, { __mode = "k" })
 local function On()
+    if ns.Gamepad and ns.Gamepad.Enabled() then return false end
     local b = ns.db and ns.db.settings and ns.db.settings.bags
-    return not (b and b.badges == false)
+    return not (b and (b.badges == false or b.vanilla == true))
 end
 
 local function BadgeForItem(id, link, quality, bound, count)
@@ -39,6 +42,7 @@ function Badges.Apply(btn, bag, slot)
         if f then btn.gcfBadge:SetFont(f, 9, "OUTLINE") end
         btn.gcfBadge:SetDrawLayer("OVERLAY", 7)
     end
+    labels[btn.gcfBadge] = true
     btn.gcfBadge:SetText(d.tag)
     btn.gcfBadge:SetTextColor(d.color[1], d.color[2], d.color[3])
 end
@@ -50,6 +54,7 @@ local function OnInit(itemButton)
     local fs = itemButton:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     local f = fs:GetFont()
     if f then fs:SetFont(f, 9, "OUTLINE") end
+    labels[fs] = true
     fs.sizeFont = true
     return fs
 end
@@ -83,6 +88,9 @@ end
 
 -- ask them to redraw after prices or the plan change
 function Badges.Refresh()
+    if not On() then
+        for label in pairs(labels) do label:SetText("") end
+    end
     for _, api in ipairs({ type(Baganator) == "table" and Baganator.API, type(BagSmith) == "table" and BagSmith.API }) do
         if type(api) == "table" and type(api.RequestItemButtonsRefresh) == "function" then pcall(api.RequestItemButtonsRefresh) end
     end
@@ -91,4 +99,5 @@ end
 table.insert(ns.onLoad, function() C_Timer.After(2, function() ns.SafeCall("badges", TryRegister) end) end)
 ns.On("ADDON_LOADED", function(name) if name == "Baganator" or name == "BagSmith" then C_Timer.After(1, function() ns.SafeCall("badges", TryRegister) end) end end)
 ns.Listen("PRICES_UPDATED", function() Badges.Refresh() end)
+ns.Listen("RECIPES_UPDATED", function() Badges.Refresh() end)
 ns.Listen("SETTINGS_CHANGED", function() Badges.Refresh() end)

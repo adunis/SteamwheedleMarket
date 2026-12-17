@@ -21,7 +21,7 @@ local function TimeLeft(sec)
 end
 
 local function Build()
-    local f = W.Window("GoldCraftForeverAuctions", 880, 380, ns.Tr("My auctions"))
+    local f = W.Window("GoldCraftForeverAuctions", 970, 380, ns.Tr("My auctions"))
     AW.frame = f
     tinsert(UISpecialFrames, "GoldCraftForeverAuctions")
     f.sub = W.FS(f, "GameFontDisableSmall")
@@ -38,6 +38,12 @@ local function Build()
             sort = function(r) return r.ahead or math.huge end },
         { key = "status", title = ns.Tr("Status"), width = 86, sort = function(r) return r.status == "undercut" and 0 or 1 end },
         { key = "repost", title = ns.Tr("Repost at"), width = 84, tip = ns.Tr("1 copper under the cheapest other seller, never under what yours cost."), sort = function(r) return r.repost or 0 end },
+        { key = "newhour", title = ns.Tr("New/reposts/h"), width = 90,
+            tip = ns.Tr("Newly seen auction listings per watched hour, including reposts, at all prices. Counts listings, not units. Hourly snapshots miss short-lived listings."),
+            sort = function(r) local v = ns.BlizzData.NewListings(r.id, ns.MarketKey(ns.currentHouse)); return v and v.perHour or -1 end },
+        { key = "interval", title = ns.Tr("Check/repost"), width = 90,
+            tip = ns.Tr("Estimated interval between fresh competitive listings at the cheapest price. Check live before cancelling. Not a countdown or a sale guarantee; hover the item for evidence."),
+            sort = function(r) local v = ns.BlizzData.Repost(r.id, ns.MarketKey(ns.currentHouse)); return v and v.hours or math.huge end },
         { key = "left", title = ns.Tr("Time left"), width = 64, sort = function(r) return r.timeLeft or 0 end },
     }, {
         icon = function(r) return ns.ItemIcon(r.id) end,
@@ -55,6 +61,11 @@ local function Build()
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine(ns.Tr("Left-click: cancel auction (deposit lost)"), 1, 0.55, 0.25)
             GameTooltip:AddLine(ns.Tr("Right-click: select for history or repost"), 0.8, 0.8, 0.8)
+            local interval = ns.BlizzData.Repost(r.id, ns.MarketKey(ns.currentHouse))
+            if ns.RepostCostText then GameTooltip:AddLine(ns.RepostCostText(r.id, ns.currentHouse, interval and interval.hours), 1, 0.8, 0.4, true) end
+            GameTooltip:AddLine(ns.BlizzData.RefreshPressureText(r.id, ns.MarketKey(ns.currentHouse)), 0.7, 0.9, 0.8, true)
+            GameTooltip:AddLine(ns.BlizzData.NewListingsText(r.id, ns.MarketKey(ns.currentHouse)), 0.7, 0.9, 0.8, true)
+            GameTooltip:AddLine(ns.BlizzData.RepostText(r.id, ns.MarketKey(ns.currentHouse)), 1, 0.7, 0.3, true)
             GameTooltip:Show()
         end,
         emptyText = function() return AW.emptyText or "" end,
@@ -66,6 +77,10 @@ local function Build()
             row.cols.ahead:SetText(r.ahead and ((r.aheadMinimum and "≥" or "") .. r.ahead) or W.Gray("-"))
             row.cols.status:SetText(r.cancelPending and W.Gray(ns.Tr("Cancelling...")) or (STATUS[r.status] or STATUS.unknown)(r))
             row.cols.repost:SetText(r.repost and (ns.MoneyShort(r.repost) .. (r.raised and W.Gray("!") or "")) or W.Gray("-"))
+            local arrivals = ns.BlizzData.NewListings(r.id, ns.MarketKey(ns.currentHouse))
+            row.cols.newhour:SetText(arrivals and string.format("~%.1f", arrivals.perHour) or W.Gray("?"))
+            local interval = ns.BlizzData.Repost(r.id, ns.MarketKey(ns.currentHouse))
+            row.cols.interval:SetText(interval and interval.text or W.Gray("?"))
             row.cols.left:SetText(TimeLeft(r.timeLeft))
         end,
     })

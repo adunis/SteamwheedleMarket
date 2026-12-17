@@ -68,7 +68,7 @@ function T:Create(p)
         if not text then T.exResult:SetText(W.Color(W.RED, ns.Tr("This game client can't pack data."))) return end
         T.area.edit:SetText(text)
         T.area.edit:HighlightText()
-        T.area.edit:SetFocus()
+        if not ns.Gamepad.Enabled() then T.area.edit:SetFocus() end
         T.exResult:SetText(ns.Tr("Copied into the box: press Ctrl+C, then send it to your friend (") .. math.floor(#text / 1024) .. ns.Tr(" KB)."))
     end, ns.Tr("Export"), ns.Tr("Packs your scans, known recipes, loot sources and disenchant results into one long text."))
     self.exportBtn:SetPoint("TOPLEFT", 2, -282)

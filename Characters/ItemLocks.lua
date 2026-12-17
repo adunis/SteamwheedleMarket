@@ -19,13 +19,25 @@ L.ICON = LOCK_ICON
 
 local function S() return ns.db.settings end
 
-function L.IsLocked(itemID) return itemID and ns.db.locks and ns.db.locks[itemID] == true end
+-- Dynamic gear locks are per character. Never write them to account locks.
+function L.IsLocked(itemID)
+    return itemID and ((ns.db.locks and ns.db.locks[itemID] == true)
+        or (BabasGearMarks and BabasGearMarks.locked(itemID))) or false
+end
+ns.On("PLAYER_ENTERING_WORLD", function()
+    if BabasGearMarks then BabasGearMarks.changed = function() ns.Fire("LOCKS_UPDATED") end end
+end)
 
 function L.Toggle(itemID)
     if not itemID then return end
     ns.db.locks = ns.db.locks or {}
     if ns.db.locks[itemID] then ns.db.locks[itemID] = nil else ns.db.locks[itemID] = true end
     local name = ns.ItemName(itemID)
+    if not ns.db.locks[itemID] and BabasGearMarks and BabasGearMarks.locked(itemID) then
+        ns.Print("Manual lock removed. Equip Picker still protects " .. name)
+        ns.Fire("LOCKS_UPDATED")
+        return
+    end
     ns.Print((ns.db.locks[itemID] and ("|T" .. LOCK_ICON .. ns.Tr(":14|t Locked ") .. name .. ns.Tr(": it won't be sold by accident."))) or (ns.Tr("Unlocked ") .. name .. "."))
     ns.Fire("LOCKS_UPDATED")
 end
@@ -147,7 +159,8 @@ local function Decorate(btn, bag, slot)
         btn.gcfLock:SetTexture(LOCK_ICON)
         btn.gcfLock:SetSize(14, 14)
         btn.gcfLock:SetPoint("TOPRIGHT", -1, -1)
-        btn:HookScript("OnClick", function(self, mouse)
+        btn:HookScript("OnClick", function(self, mouse, down)
+            if down then return end -- secure bag slots register both phases; toggle once
             if mouse == "LeftButton" and IsAltKeyDown() and S().altClickLock then
                 ns.SafeCall("lock", function()
                     local b, s = self.gcfWhere()
@@ -159,6 +172,7 @@ local function Decorate(btn, bag, slot)
     end
     btn.gcfWhere = function() return bag, slot end
     seen[btn] = true
+    if BabasGearMarks then ns.SafeCall("gear marks", BabasGearMarks.decorate, btn, bag, slot) end
     local info = C_Container.GetContainerItemInfo(bag, slot)
     btn.gcfLock:SetShown(info and L.IsLocked(info.itemID) or false)
     if ns.BagBadges then ns.SafeCall("badges", ns.BagBadges.Apply, btn, bag, slot) end

@@ -1,9 +1,11 @@
 -- GoldCraftForever: what's in your bags, sorted two ways (0.24.0)
---   Auction view: by what to do with it (Shopping for, Sell now, Hold, Craft into, Keep, Vendor,
+--   Auction view: by what to do with it (Shopping for, Sell now, Hold, Craft with a profession, Keep, Vendor,
 --   Junk), with what each stack is worth at your auction house.
 --   Category view: by what it is (Trade goods, Reagents, Consumables, Gear, Quest items, Recipes,
 --   Other, Junk), with item level and upgrade marks on gear.
 --   Only reads your bags; never moves anything.
+--   LOCAL MODIFICATION (2026-12-17): BIS items, Writs and Writ items are groups of their own in
+--   every view, and the Category view files tools, mounts, pets and odd items better (see below).
 local _, ns = ...
 
 local B = {}
@@ -34,7 +36,7 @@ B.AUCTION = {
     { key = "plan",   title = "Shopping for",   tag = "PLAN",  color = { 0.56, 0.72, 1.00 }, hint = "today's plan and your list" },
     { key = "sell",   title = "Sell now",       tag = "SELL",  color = { 0.56, 0.88, 0.56 }, hint = "worth posting" },
     { key = "hold",   title = "Hold",           tag = "HOLD",  color = { 0.95, 0.82, 0.50 }, hint = "the price is in a dip" },
-    { key = "craft",  title = "Craft into",     tag = "CRAFT", color = { 0.78, 0.63, 1.00 }, hint = "worth more made into something" },
+    { key = "craft",  title = "Craft with",     tag = "CRAFT", color = { 0.78, 0.63, 1.00 }, hint = "worth more made into something" },
     { key = "keep",   title = "Keep",           tag = "KEEP",  color = { 0.84, 0.86, 0.89 }, hint = "yours to use" },
     { key = "vendor", title = "Vendor",         tag = "VEND",  color = { 0.74, 0.74, 0.74 }, hint = "a vendor pays more" },
     { key = "junk",   title = "Junk",           tag = "JUNK",  color = { 0.62, 0.62, 0.62 }, hint = "grey items" },
@@ -167,10 +169,10 @@ function AuctionGroupRaw(it, want)
     if ns.Locks and ns.Locks.IsLocked(it.id) then return "keep" end
     if want[it.id] then return "plan" end
     if it.bound or it.classID == CLASS.Questitem or it.classID == CLASS.Key then return "keep" end
-    -- crafting materials: the Materials tab's verdict
-    local u = ns.Profit.Uses and ns.Profit.Uses(it.id)
+    -- Bag advice spans all characters, independent of Materials tab filters.
+    local u = ns.Profit.Uses and ns.Profit.Uses(it.id, true)
     local v = u and u.verdict
-    if v == "CRAFT" then return "craft" end
+    if v == "CRAFT" and u.pick then return "craft:" .. u.pick.eco.prof end
     if v == "HOLD" or v == "SAVEUP" then return "hold" end
     if v == "VENDOR" then return "vendor" end
     if v == "SELL" then return "sell" end
@@ -180,6 +182,77 @@ function AuctionGroupRaw(it, want)
     if ah and ah > vendor * 1.2 then return "sell" end
     if vendor > 0 then return "vendor" end
     return "keep"
+end
+
+-- LOCAL MODIFICATION (2026-12-17): groups of their own, in every view, ahead of the rest:
+--   BIS items   gear Baba's Gear Switcher (Equip Picker) marks as best for one of your specs
+--   Writs       Craftsman's Writs
+--   Writ items  what the writs you hold (bags or bank), or have accepted, ask you to hand in
+-- settings.bags.special = false puts everything back in its normal group.
+B.SPECIAL = {
+    bis     = { key = "bis",     title = "BIS items",  tag = "BIS",  color = { 1.00, 0.81, 0.09 }, hint = "best gear for your specs", order = -30 },
+    writ    = { key = "writ",    title = "Writs",      tag = "WRIT", color = { 0.95, 0.60, 0.35 }, hint = "Craftsman's Writs", order = -20 },
+    writmat = { key = "writmat", title = "Writ items", tag = "WRIT", color = { 0.95, 0.76, 0.55 }, hint = "to hand in for your writs", order = -10 },
+}
+
+local function Held(id)
+    local fn = (C_Item and C_Item.GetItemCount) or GetItemCount
+    if not fn then return false end
+    local ok, n = pcall(fn, id, true)
+    if ok and issecretvalue and issecretvalue(n) then return false end
+    return ok and type(n) == "number" and n > 0
+end
+
+-- item IDs your writs ask for (worked out at most every 3 seconds)
+local needCache, needT = nil, 0
+local function WritNeedRaw()
+    local need = {}
+    local F, writs = ns.Favor, ns.WP and ns.WP.Writs
+    local onQuest = C_QuestLog and C_QuestLog.IsOnQuest
+    if writs then
+        for id, rec in pairs(writs) do
+            if rec.req and (Held(id) or (rec.q and onQuest and onQuest(rec.q))) and not (F and F.WritDone and F.WritDone(rec.q)) then
+                need[rec.req] = true
+            end
+        end
+    end
+    -- writs you've come across that the list doesn't have: by the name on the writ
+    local seen = ns.db.favorItems and ns.db.favorItems.writs
+    if seen and F and F.WritItemName and F.IdOf then
+        for id, name in pairs(seen) do
+            if not (writs and writs[id]) and Held(id) then
+                local item = F.WritItemName(name)
+                local rid = item and F.IdOf(item)
+                if rid then need[rid] = true end
+            end
+        end
+    end
+    return need
+end
+function B.WritNeed()
+    if not needCache or GetTime() - needT > 3 then
+        local ok, need = pcall(WritNeedRaw)
+        needCache, needT = ok and need or {}, GetTime()
+    end
+    return needCache
+end
+
+local function IsWrit(it)
+    if ns.WP and ns.WP.Writs and ns.WP.Writs[it.id] then return true end
+    return ns.Favor and ns.Favor.Kind and ns.Favor.Kind(it.name) == "writ" or false
+end
+local function IsBis(it)
+    local M = BabasGearMarks
+    if not (M and M.protected and it.bag and it.slot and it.equipLoc and it.equipLoc ~= "") then return false end
+    local ok, v = pcall(M.protected, it.bag, it.slot)
+    return ok and v == true
+end
+function B.SpecialKey(it, need)
+    local s = ns.db.settings.bags
+    if s and s.special == false then return nil end
+    if IsBis(it) then return "bis" end
+    if IsWrit(it) then return "writ" end
+    if need and need[it.id] then return "writmat" end
 end
 
 -- Category view, by kind: the game's own class and subclass names (Herb, Cloth, Metal & Stone,
@@ -205,16 +278,78 @@ local function ClassName(classID, subID)
     return n or ns.Tr("Other")
 end
 
+-- LOCAL MODIFICATION (2026-12-17): things the game files oddly get a sensible home.
+--   Tools & travel: Hearthstone, profession tools (Philosopher's Stone, rods, picks, fishing poles...), keys.
+--   Mounts & pets together; the game's "Junk" and "Other" miscellany (not grey) as one Miscellaneous group;
+--   miscellaneous "Reagent" items with the Reagents. /swm group <item> <group> moves any single item.
+local TOOL_IDS = {
+    [6948] = true,                                   -- Hearthstone
+    [18984] = true, [18986] = true,                  -- Dimensional Ripper, Ultrasafe Transporter
+    [9149] = true, [13503] = true,                   -- Philosopher's Stone, Alchemists' Stone
+    [2901] = true, [7005] = true, [5956] = true,     -- Mining Pick, Skinning Knife, Blacksmith Hammer
+    [6219] = true, [10498] = true,                   -- Arclight Spanner, Gyromatic Micro-Adjuster
+    [6218] = true, [6339] = true, [11130] = true, [11145] = true, [16207] = true, -- enchanting rods
+    [4471] = true, [15846] = true, [5060] = true,    -- Flint and Tinder, Salt Shaker, Thieves' Tools
+    [7148] = true, [18587] = true,                   -- Goblin Jumper Cables (and XL)
+    [5175] = true, [5176] = true, [5177] = true, [5178] = true, -- shaman totems
+    [6256] = true, [6365] = true, [6366] = true, [6367] = true, [12225] = true, [19022] = true, [19970] = true, -- fishing poles
+}
+local WEAPON_MISC, WEAPON_FISHING = 14, 20
+local MISC_JUNK, MISC_REAGENT, MISC_PET, MISC_OTHER, MISC_MOUNT = 0, 1, 2, 4, 5
+local GREY = { 0.84, 0.86, 0.89 }
+
+local function ClassDef(c, subID)
+    local whole = WHOLE[c] or subID == nil
+    local title = whole and ClassName(c) or ClassName(c, subID)
+    -- a generic subclass ("Other") reads better with the class name in front
+    if not whole and (title == ClassName(CLASS.Miscellaneous, MISC_OTHER) or title == ns.Tr("Other")) and title ~= ClassName(c) then
+        title = ClassName(c) .. ": " .. title
+    end
+    return { key = whole and (c .. ":*") or (c .. ":" .. subID), title = title, raw = true, color = CLASS_COLOR[c] or GREY,
+             order = (CLASS_ORDER[c] or 50) * 100 + (whole and 0 or (subID or 0)) }
+end
+
+-- the groups /swm group can move an item to
+local FIXED = {
+    tools      = function() return { key = "k:tools", title = "Tools & travel", color = { 0.62, 0.85, 0.95 }, hint = "hearthstone, profession tools, keys", order = 650 } end,
+    pets       = function() return { key = "k:pets", title = "Mounts & pets", color = GREY, hint = "", order = 1250 } end,
+    misc       = function() return ClassDef(CLASS.Miscellaneous, nil) end,
+    quest      = function() return ClassDef(CLASS.Questitem, nil) end,
+    consumable = function() return ClassDef(CLASS.Consumable, nil) end,
+    reagent    = function() return ClassDef(CLASS.Reagent, 0) end,
+    trade      = function() return ClassDef(CLASS.Tradegoods, nil) end,
+    gear       = function() return ClassDef(CLASS.Armor, nil) end,
+}
+B.GROUP_NAMES = { "tools", "pets", "misc", "quest", "consumable", "reagent", "trade", "gear" }
+
+-- /swm group: your own choice for one item (nil = let the addon decide)
+function B.SetGroup(itemID, name)
+    local s = ns.db.settings
+    s.bags = s.bags or {}
+    s.bags.kindOf = s.bags.kindOf or {}
+    if name ~= nil and not FIXED[name] then return false end
+    s.bags.kindOf[itemID] = name
+    B.ClearCache()
+    ns.Fire("SETTINGS_CHANGED")
+    return true
+end
+
 local function KindDef(it)
     if it.quality == 0 then return { key = "junk", title = "Junk", color = { 0.62, 0.62, 0.62 }, hint = "grey items", order = 9999 } end
+    local mine = ns.db.settings.bags and ns.db.settings.bags.kindOf
+    local pick = mine and mine[it.id]
+    if pick and FIXED[pick] then return FIXED[pick]() end
     local c = it.classID
-    if c == nil then return { key = "other", title = "Other", color = { 0.84, 0.86, 0.89 }, order = 9000 } end
-    local whole = WHOLE[c] or it.subID == nil
-    local key = whole and (c .. ":*") or (c .. ":" .. it.subID)
-    local title = whole and ClassName(c) or ClassName(c, it.subID)
-    -- a generic subclass ("Trade Goods", "Other") reads better with the class name in front
-    return { key = key, title = title, raw = true, color = CLASS_COLOR[c] or { 0.84, 0.86, 0.89 },
-             order = (CLASS_ORDER[c] or 50) * 100 + (whole and 0 or (it.subID or 0)) }
+    if c == nil then return { key = "other", title = "Other", color = GREY, order = 9000 } end
+    if TOOL_IDS[it.id] or c == CLASS.Key or (c == CLASS.Weapon and (it.subID == WEAPON_FISHING or it.subID == WEAPON_MISC)) then
+        return FIXED.tools()
+    end
+    if c == CLASS.Miscellaneous then
+        if it.subID == MISC_PET or it.subID == MISC_MOUNT then return FIXED.pets() end
+        if it.subID == MISC_REAGENT then return FIXED.reagent() end
+        if it.subID == MISC_JUNK or it.subID == MISC_OTHER or it.subID == nil then return FIXED.misc() end
+    end
+    return ClassDef(c, it.subID)
 end
 
 -- Clean up order: the same order as Category view by kind (trade goods, reagents, consumables,
@@ -310,7 +445,7 @@ local function ApplyOrder(sections, mode, filter)
     local hidden = prefs.hidden[mode]
     if hidden and next(hidden) and not filter then
         local kept = {}
-        for _, sec in ipairs(sections) do if not hidden[sec.def.key] then kept[#kept + 1] = sec end end
+        for _, sec in ipairs(sections) do if not hidden[sec.def.key] and not (sec.def.base and hidden[sec.def.base]) then kept[#kept + 1] = sec end end
         for i = 1, #sections do sections[i] = kept[i] end
     end
 end
@@ -362,21 +497,40 @@ end
 function B.Build(view, combine, filter, bags)
     local items, free, totalSlots = B.Read(bags)
     local want = view == "auction" and B.Want() or nil
+    local need = B.WritNeed()
     local byProf = view == "category" and ns.db.settings.bags and ns.db.settings.bags.catBy == "profession"
-    local byKey, sections = {}, {}
+    local byKey, sections, craft = {}, {}, nil
     if view ~= "category" then
-        for i, d in ipairs(B.AUCTION) do d.order = i; byKey[d.key] = { def = d, items = {}, total = 0 }; sections[#sections + 1] = byKey[d.key] end
+        for i, d in ipairs(B.AUCTION) do
+            d.order = i
+            if d.key == "craft" then craft = d
+            else
+                byKey[d.key] = { def = d, items = {}, total = 0 }
+                sections[#sections + 1] = byKey[d.key]
+            end
+        end
     end
     local merged = {}
     local worth = 0
     filter = filter and filter ~= "" and filter:lower() or nil
     for _, it in ipairs(items) do
         local def
-        if view == "category" then
+        local special = B.SpecialKey(it, need)
+        if special then
+            def = B.SPECIAL[special]
+            if not byKey[special] then byKey[special] = { def = def, items = {}, total = 0 }; sections[#sections + 1] = byKey[special] end
+        elseif view == "category" then
             def = byProf and ProfessionDef(it) or KindDef(it)
             if not byKey[def.key] then byKey[def.key] = { def = def, items = {}, total = 0 }; sections[#sections + 1] = byKey[def.key] end
         else
             local g = B.AuctionGroup(it, want)
+            if not byKey[g] then
+                local prof = g:match("^craft:(.+)$")
+                local d = { key = g, base = "craft", title = ns.Tr("Craft with") .. " " .. ns.Tr(prof),
+                            color = craft.color, tag = craft.tag, order = craft.order }
+                byKey[g] = { def = d, items = {}, total = 0 }
+                sections[#sections + 1] = byKey[g]
+            end
             def = byKey[g].def
         end
         local g = def.key
@@ -406,7 +560,10 @@ function B.Build(view, combine, filter, bags)
             end
         end
     end
-    table.sort(sections, function(a, b) return (a.def.order or 0) < (b.def.order or 0) end)
+    table.sort(sections, function(a, b)
+        if a.def.order == b.def.order then return a.def.key < b.def.key end
+        return (a.def.order or 0) < (b.def.order or 0)
+    end)
     ApplyOrder(sections, B.OrderMode(view), filter)
     for _, sec in ipairs(sections) do
         -- the same item always sits together: by item (most valuable first in the Auction view,
@@ -443,7 +600,9 @@ function B.BadgeFor(it)
     if not it then return nil end
     local g = B.AuctionGroup(it, B.Want())
     if g == "keep" then return nil end
-    for _, d in ipairs(B.AUCTION) do if d.key == g then return d end end
+    local prof = g:match("^craft:(.+)$")
+    if prof then g = "craft" end
+    for _, d in ipairs(B.AUCTION) do if d.key == g then return d, prof end end
 end
 
 -- short text under an icon in the category view

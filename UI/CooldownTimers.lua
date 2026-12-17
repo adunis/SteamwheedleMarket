@@ -298,6 +298,7 @@ end
 ---------------------------------------------------------------------------
 local lastCheck
 local function Check()
+    CT.ReadSpells() -- Refresh live evidence before testing a saved expiry.
     local now = time()
     if lastCheck and S().cdAlerts ~= false then
         local ready = {}
@@ -421,5 +422,14 @@ ns.On("BAG_UPDATE_COOLDOWN", function()
     if CT.itemsQueued then return end
     CT.itemsQueued = true
     C_Timer.After(1, function() CT.itemsQueued = nil; ns.SafeCall("cooldowns read", CT.ReadItems); ns.SafeCall("cooldown window", CT.Rebuild) end)
+end)
+-- Catch cooldown changes promptly after casts, rather than waiting five minutes.
+ns.On("SPELL_UPDATE_COOLDOWN", function()
+    if CT.spellsQueued then return end
+    CT.spellsQueued = true
+    C_Timer.After(1, function()
+        CT.spellsQueued = nil
+        ns.SafeCall("cooldowns read", CT.ReadSpells)
+    end)
 end)
 ns.Listen("COOLDOWNS_UPDATED", function() ns.SafeCall("cooldown window", CT.Rebuild) end)

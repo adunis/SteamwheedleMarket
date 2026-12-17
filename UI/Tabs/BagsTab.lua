@@ -28,8 +28,13 @@ function T:Create(p)
     self.catBy = W.Button(p, 110, "", function() S().catBy = S().catBy == "profession" and "kind" or "profession"; T:Draw() end,
         ns.Tr("Category view groups"), ns.Tr("By kind: the game's own item types (Herb, Cloth, Metal & Stone, Potion...). By profession: which of your professions uses each item."))
     self.catBy:SetPoint("LEFT", self.search, "RIGHT", 8, 0)
-    self.open = W.Button(p, 110, ns.Tr("Open bags"), function() ns.BagWindow.Toggle() end,
-        ns.Tr("Open bags"), ns.Tr("GoldCraftForever's own bag window, with the same two views. Settings > Bags decides whether B opens it."))
+    if ns.Gamepad.Enabled() then
+        self.open = W.Button(p, 110, ns.Tr("Clean up"), function() ns.BagWindow.Cleanup(ns.BagData.BagList()) end,
+            ns.Tr("Clean up"), "Combine stacks and sort your bags. Use the gamepad inventory to use items.")
+    else
+        self.open = W.Button(p, 110, ns.Tr("Open bags"), function() ns.BagWindow.Toggle() end,
+            ns.Tr("Open bags"), ns.Tr("GoldCraftForever's own bag window, with the same two views. Settings > Bags decides whether B opens it."))
+    end
     self.open:SetPoint("TOPRIGHT", 0, 0)
     self.summary = W.FS(p, "GameFontHighlight", "RIGHT")
     self.summary:SetPoint("RIGHT", self.open, "LEFT", -12, 0)
@@ -75,6 +80,7 @@ local function Icon(self, i)
         GameTooltip:Show()
     end)
     b:SetScript("OnLeave", GameTooltip_Hide)
+    b.padRight = true
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetScript("OnClick", function(self2, mouse)
         local it = self2.it
@@ -134,7 +140,7 @@ function T:Draw()
     for _, sec in ipairs(sections) do if #sec.items > 0 then shown[#shown + 1] = sec.def.key end end
     for _, sec in ipairs(sections) do
         if #sec.items > 0 then
-            local cols = math.min(maxCols, math.max(#sec.items, 3))
+            local cols = math.min(maxCols, math.max(#sec.items, sec.def.base == "craft" and 6 or 3))
             local bw = cols * cellW - GAP
             local rows = math.ceil(#sec.items / cols)
             local bh = HEAD_H + 4 + rows * rowH
@@ -149,7 +155,7 @@ function T:Draw()
             h.hint:SetShown(not narrow)
             h.line:SetShown(not narrow)
             local d = sec.def
-            h.tag:SetText(d.tag and ("|cff" .. string.format("%02x%02x%02x", math.floor(d.color[1] * 255), math.floor(d.color[2] * 255), math.floor(d.color[3] * 255)) .. "[" .. d.tag .. "]|r") or "")
+            h.tag:SetText(d.tag and not d.base and ("|cff" .. string.format("%02x%02x%02x", math.floor(d.color[1] * 255), math.floor(d.color[2] * 255), math.floor(d.color[3] * 255)) .. "[" .. d.tag .. "]|r") or "")
             h.title:SetText(d.prof and ns.Tr(d.prof) or ns.Tr(d.title))
             h.gkey, h.gtitle, h.gview, h.gshown = d.key, h.title:GetText(), view, shown
             h.hint:SetText(ns.Tr(d.hint or ""))

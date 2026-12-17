@@ -295,6 +295,53 @@ end
 ---------------------------------------------------------------------------
 -- Writs
 ---------------------------------------------------------------------------
+-- One completion per quest per character. Only positive completion flags
+-- and actual turn-ins count. Accepting a quest or owning its item never does.
+local writByName, writByQuest = {}, {}
+for id, rec in pairs(ns.WP.Writs) do
+    writByName[rec.name], writByQuest[rec.q] = id, id
+end
+
+local function WritHistory()
+    local guid = UnitGUID("player")
+    if not guid or not ns.db then return end
+    local store = DB()
+    store.completedByCharacter = store.completedByCharacter or {}
+    local all = store.completedByCharacter
+    all[guid] = all[guid] or {}
+    return all[guid]
+end
+
+function F.WritDone(q)
+    if not q or not writByQuest[q] then return false end
+    local history = WritHistory()
+    if history and history[q] then return true end
+    local check = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted or IsQuestFlaggedCompleted
+    if check and check(q) then
+        if history then history[q] = true end
+        return true
+    end
+    return false
+end
+
+ns.On("QUEST_TURNED_IN", function(q)
+    if not writByQuest[q] then return end
+    local history = WritHistory()
+    if history then history[q] = true end
+    ns.Fire("FAVOR_UPDATED")
+end)
+ns.On("PLAYER_ENTERING_WORLD", function()
+    C_Timer.After(2, function()
+        local history = WritHistory()
+        if not history then return end
+        local changed = false
+        for q in pairs(writByQuest) do
+            if not history[q] and F.WritDone(q) then changed = true end
+        end
+        if changed then ns.Fire("FAVOR_UPDATED") end
+    end)
+end)
+
 -- every writ order (the guide's list, plus writs you've seen that it doesn't have):
 --   { item (name), itemID, count, tier, rep, npc, zone, x, y, writID, writName, writPrice, have,
 --     ah (to buy the items), craft (to craft them), rid, turnIn (cheaper of the two), via,
@@ -305,18 +352,32 @@ function F.Writs()
         local item = F.WritItemName(name)
         if item then byItem[item] = { id = id, name = name } end
     end
+    for item, id in pairs(writByName) do
+        byItem[item] = { id = id, name = WRIT_PREFIX .. ": " .. item }
+    end
     local rows, seen = {}, {}
     local function Add(item, o)
         seen[item] = true
         local w = byItem[item]
         local r = { item = item, count = (o and o[2]) or 1, tier = o and o[1], npc = o and o[3], zone = o and o[4], x = o and o[5], y = o and o[6] }
+        local rec = w and ns.WP.Writs[w.id]
+        if rec then
+            r.questID, r.done = rec.q, F.WritDone(rec.q)
+            r.tier, r.count = rec.tier:lower(), rec.n or r.count
+            local c = ns.WP.Customers[tostring(w.id)] or ns.WP.Customers[rec.c]
+            if c and not o then
+                local map = c.map and C_Map and C_Map.GetMapInfo(c.map)
+                r.npc, r.zone, r.x, r.y = c.npc or rec.c, map and map.name, c.x, c.y
+            end
+        end
         r.rep = r.tier and ns.WritRep[r.tier]
-        r.itemID = F.IdOf(item)
+        r.itemID = (rec and rec.req) or F.IdOf(item)
         if w then
             r.writID, r.writName = w.id, w.name
             r.have = InBags(w.id) > 0
             r.writPrice = F.Buy(w.id)
         end
+        if r.done then rows[#rows + 1] = r; return end
         r.writ = r.have and 0 or r.writPrice
         local unit = F.Buy(r.itemID)
         r.ah = unit and unit * r.count

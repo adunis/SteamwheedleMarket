@@ -7,7 +7,7 @@
 --                          and the plan's amount; you press the game's Post button)
 --   at a mailbox           Take (takes that item's attachments)
 --   at the bank            Grab (moves that item from the bank to your bags)
---   at a vendor            Sell junk (Home button: items called SELL (vendor), never locked or
+--   at a vendor            Sell junk (gray items only, never locked or
 --                          "don't sell" items, after a confirmation with the total)
 --
 --   ns.Actions.For(step)  { label, fn, tip } or nil
@@ -113,6 +113,7 @@ end
 
 -- price: optional, per item (Your auctions passes its repost price); otherwise from the last scan
 function A.Post(id, qty, price, raised)
+    if BabasGearMarks and BabasGearMarks.locked(id) then BabasGearMarks.warn() return end
     local house = ns.currentHouse
     local bag, slot = FindInBags(id)
     if not bag then ns.Print(ns.ItemName(id) .. ns.Tr(" isn't in your bags.")); return end
@@ -159,25 +160,27 @@ function A.Post(id, qty, price, raised)
 end
 
 ---------------------------------------------------------------------------
--- Vendor: sell what's called SELL (vendor)
+-- Vendor: market recommendations never authorize a sale.
 ---------------------------------------------------------------------------
+local function GrayStack(bag, slot)
+    local info = C_Container.GetContainerItemInfo(bag, slot)
+    local id = info and info.itemID
+    if not id or info.quality ~= 0 or info.isLocked or info.hasNoValue then return end
+    -- Preserve the existing junk-sale exclusion for previously tagged items.
+    if ns.db.itemTags and ns.db.itemTags[id] then return end
+    if (ns.Locks and ns.Locks.IsLocked(id)) or (ns.Rules and ns.Rules.Kept(id)) then return end
+    local each = ns.VendorSell(id)
+    if each and each > 0 then return id, info.stackCount or 1, each end
+end
+
 function A.JunkList()
     local out, total = {}, 0
     for bag = 0, (NUM_BAG_SLOTS or 4) do
         for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
-            local info = C_Container.GetContainerItemInfo(bag, slot)
-            local id = info and info.itemID
-            if id and not info.isLocked and not (ns.Locks and ns.Locks.IsLocked(id)) and not (ns.Rules and ns.Rules.Kept(id)) then
-                local junk = info.quality == 0
-                if not junk and ns.Profit.ComputeUses then
-                    local ok, u = pcall(ns.Profit.ComputeUses, id)
-                    junk = ok and u and u.verdict == "VENDOR"
-                end
-                local each = ns.VendorSell(id)
-                if junk and each and each > 0 then
-                    out[#out + 1] = { bag = bag, slot = slot, id = id, n = info.stackCount or 1 }
-                    total = total + each * (info.stackCount or 1)
-                end
+            local id, n, each = GrayStack(bag, slot)
+            if id then
+                out[#out + 1] = { bag = bag, slot = slot, id = id, n = n }
+                total = total + each * n
             end
         end
     end
@@ -188,14 +191,16 @@ function A.SellJunk()
     local list, total = A.JunkList()
     if #list == 0 then ns.Print("Nothing to sell to a vendor."); return end
     StaticPopupDialogs.GOLDCRAFTFOREVER_SELLJUNK = {
-        text = ns.Tr("Sell %d stacks to this vendor for %s?\n(Gray items and materials GoldCraftForever calls SELL (vendor). Locked and \"don't sell\" items are never sold.)"),
+        text = ns.Tr("Sell %d stacks of gray items for %s?"),
         button1 = YES or ns.Tr("Yes"), button2 = NO or ns.Tr("No"), timeout = 0, whileDead = true, hideOnEscape = true,
         OnAccept = function()
             for k, it in ipairs(list) do
                 C_Timer.After((k - 1) * 0.2, function()
                     if A.AtVendor() then
-                        local info = C_Container.GetContainerItemInfo(it.bag, it.slot)
-                        if info and info.itemID == it.id then pcall(C_Container.UseContainerItem, it.bag, it.slot) end
+                        local id, n = GrayStack(it.bag, it.slot)
+                        if id == it.id and n == it.n then
+                            pcall(C_Container.UseContainerItem, it.bag, it.slot)
+                        end
                     end
                 end)
             end

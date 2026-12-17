@@ -41,4 +41,43 @@ shows which Blizzard auction house was matched to each of yours.
 
 ## Install
 
+Download the ZIP attached to the [latest releases](https://github.com/adunis/SteamwheedleMarket/releases)
+(use the **SteamwheedleMarket-…zip** asset, not GitHub's source archive).
+Extract it into `World of Warcraft\_forever_\Interface\AddOns` so that
+`AddOns\SteamwheedleMarket\SteamwheedleMarket.toc` exists, then restart WoW.
+For updates, replace addon files and keep your own `companion/settings.ini`.
+The ZIP includes the optional companion and dashboard; it contains no scans or API keys.
+Beta releases need in-game testing, especially item use in the custom bags.
+
+
 Copy this folder to `World of Warcraft\_forever_\Interface\AddOns\SteamwheedleMarket`.
+
+## Local auction dashboard and competition tracking
+
+Open `dashboard/Open Dashboard.cmd` after installing the addon to browse in-game
+scans and hourly companion data at http://127.0.0.1:8765 (Python 3 required).
+See [dashboard instructions](dashboard/README.md) for refreshing game snapshots,
+source selection and the calculation definitions.
+
+The companion now tracks newly seen listings/reposts per hour, competitive
+arrivals and listing refresh pressure over 24 hours. Refresh pressure compares
+new listings with total auction listings; stock days adds estimated buyer demand.
+These are observed market indicators, not a probability that your auction sells.
+
+The addon exports My auctions and exact crafting calculations for browser viewing
+on the next reload/logout. The browser remains read-only. Runtime downloads,
+account SavedVariables and Battle.net credentials are not committed.
+
+Repost planning also shows learned 24h deposits and editable cancellation-cost
+scenarios, including profit remaining after lost deposits. Unknown deposits are
+not treated as zero.
+
+### Companion memory
+
+The companion processes one house at a time and releases its data before sleeping.
+History remains on disk; exports are written one house at a time. `state/part_*`
+files cache the two independently updated feeds so unchanged responses and restarts
+cannot drop half a snapshot. The first run after upgrading downloads both feeds
+once to initialize these caches. This trades extra disk reads and cache space for
+lower idle RAM. Memory can still rise temporarily during downloads and exports.
+The log records managed memory when each collection round finishes.

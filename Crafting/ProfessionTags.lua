@@ -103,8 +103,8 @@ end
 -- Craft a batch now and sell it: how many, and what it really makes
 --
 -- The single-craft profit hides two limits that bite when you craft a lot at once:
---   1. The market only buys so many. Sold-per-day (Market/SalesRate.lua) over a 2-day selling
---      window, and you only get part of those sales (others post and undercut too): 75%.
+--   1. The market only buys so many. Sold-per-day (Market/SalesRate.lua) over a 1-day selling
+--      window: a cautious 20% cap, reduced for competition and excess supply, minus owned stock.
 --      More than that just sits on the auction house costing deposits.
 --   2. Materials get dearer as you buy more. From each reagent's scan: the lowest price, the
 --      average of the cheapest 20% listed (depth) and how many are listed. Buying up to 20% of
@@ -115,22 +115,53 @@ end
 -- wins (often smaller than the limit, when materials run dear). Vendor reagents and ones you
 -- craft yourself are priced flat.
 ---------------------------------------------------------------------------
-local BATCH_DAYS, BATCH_SHARE, UNDERCUT, BATCH_MAX = 2, 0.75, 0.01, 250
+local BATCH_DAYS, BATCH_SHARE, UNDERCUT, BATCH_MAX = 1, 0.20, 0.01, 250
+
+-- A deliberately cautious planning cap, not a measured personal market share.
+function PT.BatchAllowance(e, perDay)
+    local house=SellHouse(e)
+    local share=BATCH_SHARE
+    local arrivals=ns.BlizzData and ns.BlizzData.NewListings(e.outputID,ns.MarketKey(house))
+    local price=ns.GetPrice and ns.GetPrice(e.outputID,house)
+    local stockDays=price and price[3] and perDay>0 and price[3]/perDay or nil
+    local busy=arrivals and arrivals.refresh24 and arrivals.refresh24>=1
+    local crowded=stockDays and stockDays>=2
+    if busy then share=share/2 end
+    if crowded then share=share/2 end
+    local owned=ns.ItemCounts and ns.ItemCounts(e.outputID) or 0
+    local posted, seen, stale=0,{},false
+    for _,snap in pairs(ns.db.webDashboard and ns.db.webDashboard.auctions or {}) do
+        if snap.market==ns.MarketKey(house) then
+            local age=time()-(snap.t or 0)
+            if age>=0 and age<=1800 then
+                for _,row in pairs(snap.rows or {}) do
+                    if row.id==e.outputID and row.auctionID and not seen[row.auctionID] and (row.timeLeft or 0)>age then
+                        seen[row.auctionID]=true;posted=posted+(row.qty or 0)
+                    end
+                end
+            else stale=true end
+        end
+    end
+    local target=math.floor(perDay*BATCH_DAYS*share)
+    return {share=share,target=target,owned=owned,posted=posted,stale=stale,
+        room=math.max(0,target-owned-posted),busy=busy,crowded=crowded,stockDays=stockDays}
+end
 
 function PT.Batch(e)
     local house = SellHouse(e)
     if not (house and e.sale and e.buyComplete and e.qty and e.qty > 0 and #e.lines > 0) then return nil end
     local perDay = PT.PerDay(e)
     if not perDay or perDay <= 0 then return { noRate = true } end
-    local sellable = perDay * BATCH_DAYS * BATCH_SHARE           -- units the market takes in the window
-    local limit = math.min(BATCH_MAX, math.max(1, math.floor(sellable / e.qty)))
+    local allowance=PT.BatchAllowance(e,perDay)
+    local limit = math.min(BATCH_MAX, math.floor(allowance.room / e.qty))
+    if limit<1 then return {none=true,stockLimit=true,allowance=allowance,perDay=perDay} end
     -- LOCAL MODIFICATION: a cooldown recipe (transmutes...) can only be made as often as your
     -- characters' cooldowns allow in the same window (Crafting/Cooldowns.lua)
     local cdLimited
     if ns.Cooldowns and ns.Cooldowns.Charges then
         local _, within, knowers = ns.Cooldowns.Charges(e.id, BATCH_DAYS * 86400)
         if within and (knowers or 0) > 0 then
-            if within <= 0 then return { none = true, cooldown = true } end
+            if within <= 0 then return { none = true, cooldown = true, allowance=allowance } end
             if within < limit then limit, cdLimited = within, true end
         end
     end
@@ -170,11 +201,11 @@ function PT.Batch(e)
         local profit = n * saleEach - cost
         if not best or profit > best then best, bestN, bestCost = profit, n, cost end
     end
-    if not best or best <= 0 then return { none = true, short = short } end
+    if not best or best <= 0 then return { none = true, short = short, allowance=allowance } end
     local why = stopped or (bestN < limit and "price") or (cdLimited and "cooldown") or "market"
     return {
         crafts = bestN, units = bestN * e.qty, profit = best, capital = bestCost,
-        days = (bestN * e.qty) / (perDay * BATCH_SHARE), perDay = perDay,
+        days = (bestN * e.qty) / (perDay * allowance.share), perDay = perDay, allowance=allowance,
         limit = why, short = short,
         each = best / bestN,
     }
@@ -185,6 +216,7 @@ function PT.BatchText(b)
     if not b then return nil end
     if b.noRate then return GRAY .. ns.Tr("needs a few scans to know how many sell a day") .. "|r" end
     if b.none and b.cooldown then return GRAY .. ns.Tr("on cooldown for all your characters who know it") .. "|r" end
+    if b.stockLimit then return GRAY .. "Craft 0: daily stock cap reached; sell existing stock first." .. "|r" end
     if b.none then return RED .. ns.Tr("no batch pays at today's prices") .. "|r" end
     local why = b.limit == "materials" and ns.Tr("materials run out") or (b.limit == "price" and ns.Tr("materials get dear"))
         or (b.limit == "cooldown" and ns.Tr("cooldowns")) or ns.Tr("market limit")
@@ -265,8 +297,11 @@ function PT.Dot(frame, label, e)
         d.dot:SetPoint("CENTER", d.ring, "CENTER")
         dots[frame] = d
     end
-    d.ring:ClearAllPoints()
-    d.ring:SetPoint("RIGHT", label, "LEFT", -3, 0)
+    if d.label ~= label then
+        d.label = label
+        d.ring:ClearAllPoints()
+        d.ring:SetPoint("RIGHT", label, "LEFT", -3, 0)
+    end
     local t = TIERS[PT.ProfitTier(e)]
     d.dot:SetVertexColor(t[1], t[2], t[3], 1)
     d.ring:Show(); d.dot:Show()
@@ -326,19 +361,15 @@ end
 -- For ordinary recipes, compute the count directly from current bags. The client's
 -- numAvailable can itself lag behind a craft. For complex/unsupported schematics,
 -- keep the game's reported count instead of making up a number.
-local function LiveBagCrafts(id, info)
-    local T = C_TradeSkillUI
-    if not (T and T.GetRecipeSchematic and (info.learned == true or info.learned == 1)) then return nil end
-    for _, fn in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsNPCCrafting" }) do
-        if type(T[fn]) == "function" then
-            local ok, other = pcall(T[fn])
-            if ok and other == true then return nil end
-        end
-    end
+local bagRequirements = {}
+local function ClearRequirements() bagRequirements = {} end
+ns.On("NEW_RECIPE_LEARNED", ClearRequirements)
+ns.On("SKILL_LINES_CHANGED", ClearRequirements)
+local function ReadRequirements(T, id)
     local ok, sc = pcall(T.GetRecipeSchematic, id, false)
     if not ok or type(sc) ~= "table" or type(sc.reagentSlotSchematics) ~= "table" then return nil end
     local basic = Enum and Enum.CraftingReagentType and Enum.CraftingReagentType.Basic
-    local need, used, groups, total = {}, {}, {}, nil
+    local need, used, groups = {}, {}, {}
     for _, slot in ipairs(sc.reagentSlotSchematics) do
         if slot.required ~= false then
             if basic ~= nil and slot.reagentType ~= basic then return nil end
@@ -362,6 +393,26 @@ local function LiveBagCrafts(id, info)
             need[key] = (need[key] or 0) + qty
         end
     end
+    if not next(groups) then return nil end
+    return { groups = groups, need = need }
+end
+
+local function LiveBagCrafts(id, info)
+    local T = C_TradeSkillUI
+    if not (T and T.GetRecipeSchematic and (info.learned == true or info.learned == 1)) then return nil end
+    for _, fn in ipairs({ "IsTradeSkillLinked", "IsTradeSkillGuild", "IsNPCCrafting" }) do
+        if type(T[fn]) == "function" then
+            local ok, other = pcall(T[fn])
+            if ok and other == true then return nil end
+        end
+    end
+    local requirements = bagRequirements[id]
+    if not requirements then
+        requirements = ReadRequirements(T, id)
+        if not requirements then return nil end
+        bagRequirements[id] = requirements
+    end
+    local groups, need, total = requirements.groups, requirements.need, nil
     for key, ids in pairs(groups) do
         local have = 0
         for _, item in ipairs(ids) do
@@ -427,9 +478,12 @@ local function UpdateRows(page)
                 cfs = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
                 rowCount[frame] = cfs
             end
-            cfs:ClearAllPoints()
-            cfs:SetPoint("LEFT", frame.Label, "RIGHT", 3, 0)
-            cfs:SetText("[" .. n .. "]")
+            if select(2, cfs:GetPoint(1)) ~= frame.Label then
+                cfs:ClearAllPoints()
+                cfs:SetPoint("LEFT", frame.Label, "RIGHT", 3, 0)
+            end
+            local countText = "[" .. n .. "]"
+            if cfs:GetText() ~= countText then cfs:SetText(countText) end
             cfs:Show()
         elseif cfs then
             cfs:Hide()
@@ -449,12 +503,15 @@ local function UpdateRows(page)
             return
         end
         fs = fs or Text(rowText, frame, "RIGHT", -4, 0, "RIGHT")
-        fs:ClearAllPoints()
         local lock = frame.LockedIcon
-        if lock and lock.IsShown and lock:IsShown() then fs:SetPoint("RIGHT", lock, "LEFT", -2, 0)
-        else fs:SetPoint("RIGHT", frame, "RIGHT", -4, 0) end
-        fs:SetText(text)
-        fs:Show()
+        local anchor = lock and lock.IsShown and lock:IsShown() and lock or frame
+        if select(2, fs:GetPoint(1)) ~= anchor then
+            fs:ClearAllPoints()
+            if anchor == frame then fs:SetPoint("RIGHT", frame, "RIGHT", -4, 0)
+            else fs:SetPoint("RIGHT", lock, "LEFT", -2, 0) end
+        end
+        if fs:GetText() ~= text then fs:SetText(text) end
+        if not fs:IsShown() then fs:Show() end
         -- a long recipe name stops short of the tag (the game cuts it with "..."), instead of
         -- running underneath it. Only the name's width is changed, nothing the game reads back.
         local label = frame.Label
@@ -1118,6 +1175,8 @@ local function BuildView()
         self.lines = lines
         local list = RecipeListFrame()
         self.dp = list and list.ScrollBox and select(2, pcall(list.ScrollBox.GetDataProvider, list.ScrollBox)) or nil
+        local ok, size = pcall(function() return self.dp and self.dp:GetSize() end)
+        self.dpSize = ok and size or nil
         self.prof = ns.currentProfession
         self:Draw()
     end
@@ -1214,6 +1273,7 @@ local function BuildView()
     p:SetScript("OnSizeChanged", function(self) self:Draw() end)
     p:Hide()
     panel = p
+    PT.padList = p
     return p
 end
 
@@ -1357,6 +1417,11 @@ end
 function PT.Refresh()
     local pf = ProfessionsFrame
     if pf and pf:IsShown() and pf.CraftingPage then
+        local list = pf.CraftingPage.RecipeList
+        if list and list.ScrollBox and list:IsShown() and S().profExtras ~= false and
+           ((not coin and not menuAdded) or (V().on and not (panel and panel:IsShown()))) then
+            ns.SafeCall("recipe filter", PT.ShowPanel)
+        end
         if not (panel and panel:IsShown()) then
             ns.SafeCall("profession tags", UpdateRows, pf.CraftingPage)
         end
@@ -1377,7 +1442,15 @@ local function Watch()
     PT.Refresh()
 end
 
-ns.On("TRADE_SKILL_SHOW", Watch)
+-- Size first so visible rows get their final widths on their first pass.
+local function OpenProfession()
+    if ns.ProfSize then ns.SafeCall("profession size", ns.ProfSize.Apply) end
+    if RecipeListFrame() and RecipeListFrame().ScrollBox then
+        ns.SafeCall("recipe filter", PT.ShowPanel)
+    end
+    Watch()
+end
+ns.On("TRADE_SKILL_SHOW", OpenProfession)
 ns.On("TRAINER_SHOW", Watch)
 local refreshQueued, refillQueued = false, false
 local function QueueLiveRefresh(refill)
@@ -1408,8 +1481,14 @@ end)
 for _, msg in ipairs({ "PRICES_UPDATED", "VENDOR_UPDATED", "RECIPES_UPDATED", "SETTINGS_CHANGED", "INVENTORY_UPDATED" }) do
     ns.Listen(msg, function() if ticker then PT.Refresh() end end)
 end
--- the filter panel: shown with the profession window, refilled when prices or recipes change
-ns.On("TRADE_SKILL_SHOW", function() C_Timer.After(0.5, function() ns.SafeCall("recipe filter", PT.ShowPanel) end) end)
+-- Catch rows that Blizzard creates after its show event, before the next timer tick.
+ns.On("TRADE_SKILL_SHOW", function()
+    C_Timer.After(0, function()
+        if ProfessionsFrame and ProfessionsFrame:IsShown() and S().profExtras ~= false then
+            ns.SafeCall("profession tags", PT.Refresh)
+        end
+    end)
+end)
 for _, msg in ipairs({ "PRICES_UPDATED", "RECIPES_UPDATED", "SALES_UPDATED", "VENDOR_UPDATED" }) do
     ns.Listen(msg, function() if panel and panel:IsShown() then ns.SafeCall("recipe filter", panel.Fill, panel) end end)
 end

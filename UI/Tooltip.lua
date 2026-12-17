@@ -100,14 +100,17 @@ local function AddCompact(tt, itemID, stack)
 
     -- the verdict (the same one the bags use), or one worked out from the two prices
     local key
-    local okB, def = pcall(function() return ns.BagData.BadgeFor(ns.BagData.Describe(itemID, ns.tooltipLink, nil, nil, stack)) end)
+    local okB, def, craftProf = pcall(function() return ns.BagData.BadgeFor(ns.BagData.Describe(itemID, ns.tooltipLink, nil, nil, stack)) end)
     if okB and def then key = def.key end
     if not key then
         if best and (not vendor or best.keep > vendor) then key = "sell"
         elseif vendor then key = "vendor" end
     end
     local v = key and VERDICT[key]
-    if v then tt:AddLine(v[1] .. ns.Tr(v[2]) .. "|r") end
+    if v then
+        local text = craftProf and (ns.Tr("Craft with") .. " " .. ns.Tr(craftProf)) or ns.Tr(v[2])
+        tt:AddLine(v[1] .. text .. "|r")
+    end
 
     if best then
         local _, scan = ns.GetPrice(itemID, best.house)
@@ -296,6 +299,14 @@ local function AddLines(tt, itemID, data)
     }
     local tip = ns.db.settings.tip
     local all = IsShiftKeyDown()
+    local writ = ns.WP.Writs[itemID]
+    if writ then
+        if ns.Favor.WritDone(writ.q) then
+            proxy:AddLine("|cff80ef98Writ completed on this character. Cannot repeat.|r")
+        else
+            proxy:AddLine("|cffffd177Writ not yet turned in on this character.|r")
+        end
+    end
     if ns.Locks and ns.Locks.IsLocked(itemID) then
         proxy:AddLine("|T" .. ns.Locks.ICON .. ns.Tr(":14|t |cffff9933Locked|r") .. Gray(ns.Tr(" (won't be sold by accident; Alt-click to unlock)")))
     end

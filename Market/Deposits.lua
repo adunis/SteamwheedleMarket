@@ -16,7 +16,10 @@ function ns.DepositUnit(itemID, house)
     local known = ns.db.deposits[house] and ns.db.deposits[house][itemID]
     if known then return known, false end
     local vendorSell = ns.VendorSell(itemID)
-    if not vendorSell or vendorSell <= 0 then return nil end
+    if not vendorSell or vendorSell <= 0 then
+        if ns.db.vendorSell and ns.db.vendorSell[itemID] == 0 then return 1, true end
+        return nil
+    end
     local d = vendorSell * EST_RATE * (house == "Neutral" and NEUTRAL_FACTOR or 1)
     return math.max(1, math.floor(d + 0.5)), true
 end
@@ -124,3 +127,22 @@ local function HookSellPanel()
     hooksecurefunc(f, "SetItem", function(self) C_Timer.After(0.3, function() ns.SafeCall("deposit check", CheckDeposit, self) end) end)
 end
 ns.On("AUCTION_HOUSE_SHOW", function() ns.SafeCall("deposit check", HookSellPanel) end)
+
+-- A scenario, not a forecast: cancel just before each check inside a 24h window.
+-- The final successful posting's deposit is refunded; every cancelled posting loses its deposit.
+function ns.RepostCost(itemID, house, intervalHours, quantity)
+    if not itemID or not house or house == "Vendor" then return nil end
+    local deposit, estimated = ns.DepositUnit(itemID, house)
+    if not deposit then return nil end
+    local qty = math.max(1, quantity or 1)
+    local n = intervalHours and intervalHours > 0 and math.max(0, math.ceil(24 / intervalHours) - 1) or nil
+    return { deposit = deposit * qty, estimated = estimated or qty > 1, cancels = n, lost = n and n * deposit * qty }
+end
+
+function ns.RepostCostText(itemID, house, intervalHours)
+    local c = ns.RepostCost(itemID, house, intervalHours, 1)
+    if not c then return ns.Tr("24h deposit: unknown (check this item at the auction house).") end
+    local text = ns.Tr("24h deposit per unit: ") .. (c.estimated and "~" or "") .. ns.MoneyShort(c.deposit)
+    if c.cancels then text = text .. string.format(ns.Tr(". If cancelled/reposted every %.1fh: %d cancellations in 24h, %s lost deposits per unit."), intervalHours, c.cancels, ns.MoneyShort(c.lost)) end
+    return text .. ns.Tr(" A successful sale refunds that posting's deposit; failed/cancelled postings lose it. Cost does not predict seller behavior.")
+end

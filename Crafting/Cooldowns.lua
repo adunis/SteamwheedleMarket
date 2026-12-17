@@ -25,20 +25,37 @@ end)
 
 -- When a profession window is open, read the real remaining time of known cooldown recipes
 function C.ReadOpenProfession()
-    if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeCooldown) then return end
+    local api = C_TradeSkillUI
+    if not (api and api.GetRecipeCooldown and api.GetAllRecipeIDs) then return end
+    if api.IsTradeSkillReady then
+        local ok, ready = pcall(api.IsTradeSkillReady)
+        if not ok or not ready then return end
+    end
+    for _, name in ipairs({"IsTradeSkillLinked", "IsTradeSkillGuild", "IsNPCCrafting"}) do
+        if api[name] then
+            local ok, foreign = pcall(api[name])
+            if not ok or foreign then return end
+        end
+    end
+    local ok, ids = pcall(api.GetAllRecipeIDs)
+    if not ok or type(ids) ~= "table" then return end
     local key = ns.CharKey()
     local known = ns.db.known[key] or {}
-    for id in pairs(known) do
-        local rec = ns.GetRecipe(id)
+    local changed = false
+    -- Only query learned recipes in this loaded profession. A nil/zero reply
+    -- must never erase a running timer (also returned when data is unavailable).
+    for _, id in ipairs(ids) do
+        local rec = known[id] and ns.GetRecipe(id)
         if rec and rec.cd then
-            local ok, left = pcall(C_TradeSkillUI.GetRecipeCooldown, id)
-            if ok then
+            local valid, left = pcall(api.GetRecipeCooldown, id)
+            if valid and type(left) == "number" and left > 0 then
                 ns.db.cooldowns[key] = ns.db.cooldowns[key] or {}
-                ns.db.cooldowns[key][id] = time() + ((type(left) == "number" and left > 0) and left or 0)
+                ns.db.cooldowns[key][id] = time() + left
+                changed = true
             end
         end
     end
-    ns.Fire("COOLDOWNS_UPDATED")
+    if changed then ns.Fire("COOLDOWNS_UPDATED") end
 end
 ns.Listen("RECIPES_UPDATED", C.ReadOpenProfession)
 

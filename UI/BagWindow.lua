@@ -14,6 +14,21 @@ local Skin = ns.Skin
 local BW = {}
 ns.BagWindow = BW
 
+-- Visibility is switched by Blizzard's secure state driver, not by addon Lua
+-- after combat starts. Native bag buttons keep their own click/key handlers.
+local parked, customBagParent
+local function InitCombatBagParents()
+    if parked then return true end
+    if InCombatLockdown() then return false end
+    parked = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    parked:SetAllPoints(UIParent)
+    customBagParent = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+    customBagParent:SetAllPoints(UIParent)
+    RegisterStateDriver(parked, "visibility", "[combat] show; hide")
+    RegisterStateDriver(customBagParent, "visibility", "[combat] hide; show")
+    return true
+end
+
 local SIZE, GAP, VALUE_H, HEAD_H = 37, 5, 13, 24
 -- resizing the window grows or shrinks the slots, within these limits (1 = normal size)
 local MIN_ZOOM, MAX_ZOOM = 0.8, 1.6
@@ -92,6 +107,18 @@ end
 ---------------------------------------------------------------------------
 local function Cols() return math.max(6, math.min(16, S().cols or 10)) end
 
+function BW.Cleanup(bags)
+    if InCombatLockdown() then return end
+    BW.CombineStacks(bags, function(joined, freed)
+        BW.SortBags(bags, function(moved, blocked)
+            if blocked then ns.Print(ns.Tr("Clean up stopped. A bag move failed."))
+            elseif joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
+            elseif moved > 0 then ns.Print(ns.Tr("Clean up: sorted your bags."))
+            else ns.Print(ns.Tr("Clean up: already tidy.")) end
+        end)
+    end)
+end
+
 local function NewWin(cfg)
     local win = { cfg = cfg, proxies = {}, buttons = {}, heads = {}, pending = false }
 
@@ -134,8 +161,9 @@ local function NewWin(cfg)
             proxy:SetFrameLevel(base + 3)
             self.proxies[bag] = proxy
         end
-        b = CreateFrame("ItemButton", ("%s%d_%d"):format(cfg.name, bag + 10, slot), proxy, "ContainerFrameItemButtonTemplate")
+        b = CreateFrame("ItemButton", ("%s%d_%d"):format(cfg.name, bag + 10, slot), proxy, ns.SecureBagItems.Template)
         b:SetID(slot)
+        ns.SecureBagItems.Configure(b, bag, slot)
         b:SetSize(SIZE, SIZE)
         b:SetFrameLevel(base + 6)
         b.gcfValue = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -266,6 +294,8 @@ local function NewWin(cfg)
     end
 
     local function EmptyFill(b)
+        if b.gcfLock then b.gcfLock:Hide() end
+        if BabasGearMarks then ns.SafeCall("empty gear marks", BabasGearMarks.decorate, b, b:GetParent():GetID(), b:GetID()) end
         SetItemButtonTexture(b, S().style ~= "gcf" and EMPTY_SLOT or nil)
         SetItemButtonCount(b, 0)
         if SetItemButtonQuality then pcall(SetItemButtonQuality, b, nil) end
@@ -280,6 +310,7 @@ local function NewWin(cfg)
     end
 
     function win:Refresh()
+        if InCombatLockdown() then self.pending = true; return end
         local frame = self.frame
         if not frame or not frame:IsShown() then return end
         if frame.FixLevels and not InCombatLockdown() then frame.FixLevels() end
@@ -303,7 +334,9 @@ local function NewWin(cfg)
         end
         local sections, free, total, worth = ns.BagData.Build(view, false, frame.search:GetText(), bags)
         frame.free:SetText(W.GOLD .. ns.Tr("Free") .. "|r " .. free .. " / " .. total .. (cfg.bank and "" or ("      " .. ns.Money(GetMoney()))))
-        frame.sub:SetText(view == "auction" and (ns.Tr("worth ") .. ns.Money(worth) .. ns.Tr(" at your auction house")) or string.format(ns.Tr(s.catBy == "profession" and "by profession · %d of %d slots used" or "sorted by kind · %d of %d slots used"), total - free, total))
+        -- Keep the value or slot count clear of the header buttons at minimum width.
+        frame.sub:SetText(view == "auction" and ("AH  " .. ns.Money(worth))
+            or string.format(ns.Tr("%d of %d slots used"), total - free, total))
         frame.catBy:Show()
         frame.catBy:SetText(view == "auction" and ns.Tr("Auction view") or (s.catBy == "profession" and ns.Tr("By profession") or ns.Tr("By kind")))
         if frame.sellJunk then frame.sellJunk:SetShown(MerchantFrame and MerchantFrame:IsShown() or false) end
@@ -338,12 +371,17 @@ local function NewWin(cfg)
         local shown = {}
         for _, bl in ipairs(blocks) do shown[#shown + 1] = bl.sec.def.key end
         if s.showEmpty ~= false and free > 0 then blocks[#blocks + 1] = { empty = true, n = 1 } end
+        -- Reserve room for the profession name even for a single stack.
+        local function blockCols(bl, limit)
+            local minimum = bl.sec and bl.sec.def.base == "craft" and 6 or 3
+            return math.min(limit, math.max(bl.n, minimum))
+        end
         -- how tall the groups come out at a given width
         local function Measure(w)
             local mc = math.max(3, math.floor((w + GAP) / cell))
             local mx, my, mh = 0, 0, 0
             for _, bl in ipairs(blocks) do
-                local cols = math.min(mc, math.max(bl.n, 3))
+                local cols = blockCols(bl, mc)
                 local bw = cols * cell - GAP
                 local bh = HEAD_H + math.ceil(bl.n / cols) * rowH
                 if mx > 0 and mx + bw > w + 1 then mx, my, mh = 0, my + mh + 6, 0 end
@@ -364,7 +402,7 @@ local function NewWin(cfg)
         local x, y, lineH, hi = 0, 0, 0, 0
         local used = {}
         for _, bl in ipairs(blocks) do
-            local cols = math.min(maxCols, math.max(bl.n, 3))
+            local cols = blockCols(bl, maxCols)
             local bw = cols * cell - GAP
             local rows = math.ceil(bl.n / cols)
             local bh = HEAD_H + rows * rowH
@@ -575,7 +613,8 @@ local function NewWin(cfg)
     end
     function win:Create()
         if self.frame then return end
-        local f = CreateFrame("Frame", cfg.name, UIParent, "BackdropTemplate")
+        if not InitCombatBagParents() then return end
+        local f = CreateFrame("Frame", cfg.name, customBagParent, "BackdropTemplate")
         self.frame = f
         W.Layered(f)
         f:SetClampedToScreen(true)
@@ -670,7 +709,6 @@ local function NewWin(cfg)
         f.vanilla = W.Button(head, 84, "Vanilla UI", function() BW.UseVanilla(true) end,
             "Vanilla UI", "Switch to the game's own bags and bank. They get a \"Steamwheedle UI\" button that switches back. /swm vanilla does the same.")
         f.vanilla:SetPoint("RIGHT", close, "LEFT", -2, 0)
-
         f.search = W.EditBox(f, 104, ns.Tr("Search: name, sell, hold..."), function() win:Refresh() end)
         f.search:SetPoint("TOPLEFT", 12, -56)
         -- in Sections: one button steps through the three groupings
@@ -751,15 +789,7 @@ local function NewWin(cfg)
         f.free = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         f.free:SetPoint("BOTTOMLEFT", 14, 14)
         f.cleanup = W.Button(f, 90, ns.Tr("Clean up"), function()
-            if InCombatLockdown() then return end
-            local bags = cfg.bags()
-            BW.CombineStacks(bags, function(joined, freed)
-                BW.SortBags(bags, function(moved)
-                    if joined > 0 then ns.Print(string.format(ns.Tr("Clean up: joined %d stacks (%d slots freed) and sorted your bags."), joined, freed))
-                    elseif moved > 0 then ns.Print(ns.Tr("Clean up: sorted your bags."))
-                    else ns.Print(ns.Tr("Clean up: already tidy.")) end
-                end)
-            end)
+            BW.Cleanup(cfg.bags())
         end, ns.Tr("Clean up"), ns.Tr("Joins part stacks of the same item (20 + 15 + 5 becomes one 40), then packs everything together by kind with the empty slots at the end. Takes a few seconds; not in combat."))
         f.cleanup:SetPoint("BOTTOMRIGHT", -22, 10)
         f.cleanup:SetFrameLevel(top)
@@ -781,7 +811,7 @@ local function NewWin(cfg)
             f.depositReagents:Hide()
             f.gcfBar.depositReagents = f.depositReagents
             f.sellJunk = W.Button(f, 90, ns.Tr("Sell junk"), function() if ns.Actions and ns.Actions.SellJunk then ns.Actions.SellJunk() end end,
-                ns.Tr("Sell junk"), ns.Tr("Sell your grey items and anything marked junk to this vendor (asks first; never locked or \"don't sell\" items)."))
+                ns.Tr("Sell only gray items after confirmation. Locked and kept items are skipped."))
             f.sellJunk:SetPoint("RIGHT", f.cleanup, "LEFT", -4, 0)
             f.sellJunk:SetFrameLevel(top)
             f.gcfBar.sellJunk = f.sellJunk
@@ -813,6 +843,7 @@ local function NewWin(cfg)
         return InCombatLockdown() and (next(win.buttons) == nil or (frame.IsProtected and frame:IsProtected()))
     end
     function win:Show()
+        if InCombatLockdown() then return end -- native bags own combat visibility
         self:Create()
         if self.frame:IsShown() then return end
         if Locked(self.frame) then
@@ -824,11 +855,13 @@ local function NewWin(cfg)
         self.frame:Show()
     end
     function win:Hide()
+        if InCombatLockdown() then return end
         if not (self.frame and self.frame:IsShown()) then self.afterCombat = nil; return end
         if Locked(self.frame) then self.afterCombat = "hide"; return end
         self.frame:Hide()
     end
     function win:Toggle()
+        if InCombatLockdown() then return end
         self:Create()
         if self.frame:IsShown() then self:Hide() else self:Show() end
     end
@@ -839,13 +872,30 @@ end
 ---------------------------------------------------------------------------
 -- Joining part stacks: one move at a time, waiting for the game to finish each
 ---------------------------------------------------------------------------
+-- Keep restricted bags separate even when the reagent slot reports family zero.
+-- On older clients slot 5 can be a bank bag, so only infer it for backpack lists.
+local function CleanupGroups(bags)
+    local reagent = Enum and Enum.BagIndex and Enum.BagIndex.ReagentBag
+    if not reagent then
+        for _, bag in ipairs(bags) do
+            if bag == 0 then reagent = (NUM_BAG_SLOTS or 4) + 1; break end
+        end
+    end
+    local groups = {}
+    for _, bag in ipairs(bags) do
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+        groups[bag] = (bag == reagent or (bag ~= 0 and family ~= 0)) and ("bag" .. bag) or "general"
+    end
+    return groups
+end
+
 local combining
 local function MaxStack(id)
     local m = C_Item and C_Item.GetItemMaxStackSizeByID and C_Item.GetItemMaxStackSizeByID(id)
     if not m then m = select(8, C_Item.GetItemInfo(id)) end
     return m or 1
 end
-local function NextMove(bags, tried)
+local function NextMove(bags, tried, groups)
     local parts = {}
     for _, bag in ipairs(bags) do
         for slot = 1, (C_Container.GetContainerNumSlots(bag) or 0) do
@@ -854,7 +904,7 @@ local function NextMove(bags, tried)
                 if info.isLocked then return "wait" end
                 local max = MaxStack(info.itemID)
                 if max > 1 and (info.stackCount or 1) < max then
-                    local key = info.itemID .. (info.isBound and ":b" or "")
+                    local key = groups[bag] .. ":" .. info.itemID .. (info.isBound and ":b" or "")
                     parts[key] = parts[key] or {}
                     table.insert(parts[key], { bag = bag, slot = slot, n = info.stackCount or 1, max = max })
                 end
@@ -881,12 +931,11 @@ local sorting
 function BW.SortBags(bags, done)
     if sorting or InCombatLockdown() then return end
     -- bags grouped by what they can hold
-    local families, order = {}, {}
+    local families, order, groups = {}, {}, CleanupGroups(bags)
     for _, bag in ipairs(bags) do
         local n = C_Container.GetContainerNumSlots(bag) or 0
         if n > 0 then
-            local _, fam = C_Container.GetContainerNumFreeSlots(bag)
-            fam = fam or 0
+            local fam = groups[bag]
             if not families[fam] then families[fam] = {}; order[#order + 1] = fam end
             for slot = 1, n do families[fam][#families[fam] + 1] = { bag = bag, slot = slot } end
         end
@@ -934,29 +983,42 @@ function BW.SortBags(bags, done)
             end
         end
     end
-    local function Finish()
+    local pending, expected, waits
+    local function Finish(blocked)
         if sorting then sorting:Cancel() end
         sorting = nil
         if CursorHasItem and CursorHasItem() then ClearCursor() end
-        if done then done(moves) end
+        if done then done(moves, blocked) end
     end
     sorting = C_Timer.NewTicker(0.05, function()
         steps = steps + 1
         if InCombatLockdown() or steps > 2000 or (CursorHasItem and CursorHasItem()) then return Finish() end
         if Busy() then return end
+        -- Give the server time to confirm a swap. Never replay a rejected move.
+        if pending then
+            local item = ItemAt(pending)
+            if not item or item.itemID ~= expected then
+                waits = waits + 1
+                if waits >= 20 then return Finish(true) end
+                return
+            end
+            pending = nil
+            moves = moves + 1
+        end
         local src, dst = NextSwap()
         if not src then return Finish() end
+        pending, expected, waits = dst, ItemAt(src).itemID, 0
         ClearCursor()
         C_Container.PickupContainerItem(src.bag, src.slot)
         C_Container.PickupContainerItem(dst.bag, dst.slot)
         -- a swap leaves nothing on the cursor; if something is left, put it back where it came from
         if CursorHasItem and CursorHasItem() then C_Container.PickupContainerItem(src.bag, src.slot) end
-        moves = moves + 1
     end)
 end
 
 function BW.CombineStacks(bags, done)
-    if combining or InCombatLockdown() then return end
+    if combining or sorting or InCombatLockdown() then return end
+    local groups = CleanupGroups(bags)
     local moves, freed, steps, tried = 0, 0, 0, {}
     combining = C_Timer.NewTicker(0.2, function()
         steps = steps + 1
@@ -966,7 +1028,7 @@ function BW.CombineStacks(bags, done)
             if done then done(moves, freed) end
             return
         end
-        local m = NextMove(bags, tried)
+        local m = NextMove(bags, tried, groups)
         if m == "wait" then return end
         if not m then
             combining:Cancel(); combining = nil
@@ -1087,8 +1149,6 @@ end
 ---------------------------------------------------------------------------
 -- Taking over from the game's bags (only when enabled)
 ---------------------------------------------------------------------------
-local parked = CreateFrame("Frame", nil, UIParent)
-parked:Hide()
 local original = ContainerFrameContainer or UIParent
 
 local function Ours(bag)
@@ -1141,13 +1201,13 @@ local function Decide(c)
 end
 BW.Decide = Decide
 local function Request(what)
-    if Vanilla() then return end -- LOCAL MODIFICATION: the game's own bags are in charge
+    if Vanilla() or InCombatLockdown() then return end -- native bag controls stay in charge
     if calls then calls[what] = true; return end
     calls = { [what] = true }
     C_Timer.After(0, function()
         local w = Decide(calls)
         calls = nil
-        if Vanilla() then return end -- LOCAL MODIFICATION: switched to the game's bags meanwhile
+        if Vanilla() or InCombatLockdown() then return end -- combat may have started during this deferred call
         -- a vendor or the like just opened the bags: the game's own clean-up calls that follow
         -- (a close, or a toggle) must not shut them again
         if (w == "close" or w == "toggle") and GetTime() < BW.holdUntil and BW.IsShown() then w = nil end
@@ -1238,6 +1298,7 @@ function BW.UseVanilla(on)
     if Vanilla() == on then return end
     if on then
         S().vanilla = true
+        if ns.BagBadges then ns.BagBadges.Refresh() end
         BW.atBank, BW.bagsByBank = nil, nil
         bankWin.afterCombat, bagsWin.afterCombat = nil, nil
         if bankWin.frame then bankWin.frame:Hide() end
@@ -1250,6 +1311,7 @@ function BW.UseVanilla(on)
     else
         local bagsOpen = AnyGameBagOpen()
         S().vanilla = nil
+        if ns.BagBadges then ns.BagBadges.Refresh() end
         ParkAll()
         BW.UpdateBackButtons()
         local bf = _G.BankFrame
@@ -1301,7 +1363,10 @@ function BW.Debug()
 end
 
 function BW.Install()
+    if ns.Gamepad and ns.Gamepad.Enabled() then return end
     if BW.installed or not BW.Enabled() then return end
+    if not InitCombatBagParents() then BW.installPending = true; return end
+    BW.installPending = nil
     BW.installed = true
     -- LOCAL MODIFICATION: two bag replacements at once stack their windows and fight over the
     -- bag keys and the bank, so say so if the setting forces ours on next to another one
@@ -1329,7 +1394,7 @@ function BW.Install()
     -- they close again with it, unless they were already open
     local auto, depth = false, 0
     local function AutoShow(atAH)
-        if Vanilla() then return end -- LOCAL MODIFICATION
+        if Vanilla() or InCombatLockdown() then return end
         BW.holdUntil = GetTime() + 0.75
         depth = depth + 1
         if depth > 1 then return end -- the same visit announced twice (old and new events)
@@ -1399,10 +1464,23 @@ ns.On("PLAYER_MONEY", QueueRefresh)
 ns.On("MERCHANT_SHOW", QueueRefresh)
 ns.On("MERCHANT_CLOSED", QueueRefresh)
 ns.Listen("PRICES_UPDATED", QueueRefresh)
+ns.Listen("RECIPES_UPDATED", QueueRefresh)
 ns.Listen("LOCKS_UPDATED", QueueRefresh)
 ns.Listen("SETTINGS_CHANGED", QueueRefresh)
 ns.On("PLAYERBANKSLOTS_CHANGED", QueueRefresh)
+ns.On("PLAYER_REGEN_DISABLED", function()
+    -- Only bookkeeping here: protected visibility is handled by the drivers.
+    BW.combatFallback = BW.installed and not Vanilla()
+    bagsWin.afterCombat, bankWin.afterCombat = nil, nil
+end)
 ns.On("PLAYER_REGEN_ENABLED", function()
+    if BW.installPending then BW.Install() end
+    local syncCombatBags = BW.combatFallback
+    BW.combatFallback = nil
+    if syncCombatBags and not Vanilla() then
+        -- Honor any open/close performed with Blizzard's bag controls in combat.
+        if AnyGameBagOpen() then bagsWin:Show() else bagsWin:Hide() end
+    end
     if parkLater then parkLater = false; ParkAll() end
     FinishConceal(); FinishRestore() -- LOCAL MODIFICATION (see ConcealBankFrame / RestoreBankFrame)
     for _, w in ipairs({ BW.bags, BW.bank }) do

@@ -11,10 +11,8 @@
 --            Shift + right-click for the game's own size. Never bigger than the screen allows.
 --   Off:     Settings > Selling > "Larger profession window you can resize".
 --
--- Safety (bag and bank item use), as in Crafting/ProfessionTags.lua: nothing of the game's window
--- is hooked, replaced or written to. Only sizes are set (SetWidth / SetHeight / SetSize), from a
--- light timer that runs while the window is open, and the sizes the game gave are kept in our own
--- table. Its corner grip is a frame of ours.
+-- Keep geometry and opening state off the game frame. The existing recipe
+-- OnShow hook lets us size it before revealing the first layout.
 local _, ns = ...
 
 local PS = {}
@@ -31,7 +29,7 @@ local function On() return ns.db and S().profResize ~= false end
 local base          -- the game's own sizes, read once before anything is changed
 local applied       -- { w = , h = } of the window while our size is on
 local art, rim      -- the two textures above, once found (false = looked, not there)
-local grip, ticker
+local grip, ticker, opening
 
 local function Page()
     local pf = ProfessionsFrame
@@ -82,15 +80,16 @@ local function Extra()
     return math.max(0, tonumber(e[1]) or 0), math.max(0, tonumber(e[2]) or 0)
 end
 
--- how much bigger it may get where it stands: it grows to the right and downward
+-- Use stable screen bounds. A centered window moves its own left edge
+-- when resized, so feeding those edges back into the ticker causes drift.
 local function Room(pf, b)
     local es = pf:GetEffectiveScale() or 1
     if es <= 0 then es = 1 end
-    local screenW = (UIParent:GetWidth() or 1024) * (UIParent:GetEffectiveScale() or 1) / es
-    local left, top = pf:GetLeft(), pf:GetTop()
-    if not (left and top) then return 0, 0 end
-    -- 60: the profession tabs hang off its right edge
-    return math.max(0, screenW - left - 60 - b.w), math.max(0, top - 12 - b.h)
+    local scale = (UIParent:GetEffectiveScale() or 1) / es
+    local screenW = (UIParent:GetWidth() or 1024) * scale
+    local screenH = (UIParent:GetHeight() or 768) * scale
+    -- Leave room for the profession tabs even when the window is centered.
+    return math.max(0, screenW - 120 - b.w), math.max(0, screenH - 48 - b.h)
 end
 
 local function Minimized()
@@ -129,11 +128,15 @@ function PS.Apply()
     local b = ReadBase()
     if not b then return end
     local list, form = page.RecipeList, page.SchematicForm
-    local want = On() and page:IsShown() and list:IsShown() and not Minimized()
+    -- The recipe list can disappear briefly while a profession loads.
+    -- Keep the expanded dimensions through that transition.
+    if opening and On() and not page:IsShown() then return end
+    local want = On() and page:IsShown() and not Minimized()
     if not want then
         if applied then Restore() end
         return
     end
+    if not list:IsShown() then return end
     local dw, dh = Extra()
     local roomW, roomH = Room(pf, b)
     dw, dh = math.floor(math.min(dw, roomW) + 0.5), math.floor(math.min(dh, roomH) + 0.5)
@@ -202,19 +205,54 @@ function PS.Grip()
         g:SetScript("OnLeave", GameTooltip_Hide)
         grip = g
     end
-    grip:ClearAllPoints()
-    grip:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -3, 3)
-    grip:Show()
+    if not grip:GetPoint(1) then grip:SetPoint("BOTTOMRIGHT", pf, "BOTTOMRIGHT", -3, 3) end
+    if not grip:IsShown() then grip:Show() end
 end
 
 local function Watch()
-    if ticker then return end
+    if ticker then return ns.SafeCall("profession size", PS.Apply) end
     ticker = C_Timer.NewTicker(TICK, function()
         local pf = ProfessionsFrame
         if not (pf and pf:IsShown()) then ticker:Cancel(); ticker = nil; return end
         ns.SafeCall("profession size", PS.Apply)
     end)
     ns.SafeCall("profession size", PS.Apply)
+end
+
+-- Only a real frame opening gets a transition. Profession changes and recipe
+-- updates on an already visible window must never blank it again.
+local function Reveal(request)
+    if opening ~= request then return end
+    opening = nil
+    local pf = request.frame
+    if pf:GetAlpha() == 0 then pf:SetAlpha(request.alpha) end
+end
+
+function PS.EndOpen()
+    if opening then Reveal(opening) end
+end
+
+function PS.BeginOpen(pf)
+    if opening or not On() or Busy(pf) or Minimized() or not Page() then return end
+    local request = { frame = pf, alpha = pf:GetAlpha() }
+    if request.alpha <= 0 then return end
+    opening = request
+    -- Fail open even if the recipe list never appears or a layout pass fails.
+    C_Timer.After(0.12, function() Reveal(request) end)
+    pf:SetAlpha(0)
+    Watch()
+    local passes = 0
+    local function Settle()
+        if opening ~= request then return end
+        local ok, width = ns.SafeCall("profession size", PS.Apply)
+        passes = passes + 1
+        if not ok or not On() or not pf:IsShown() or (width and passes >= 2) then
+            Reveal(request)
+        else
+            C_Timer.After(0, Settle)
+        end
+    end
+    C_Timer.After(0, Settle)
 end
 
 ns.On("TRADE_SKILL_SHOW", function()

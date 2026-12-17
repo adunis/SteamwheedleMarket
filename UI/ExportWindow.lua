@@ -18,7 +18,7 @@ local function ShowText(text)
     X.current = text or ""
     eb:SetText(X.current)
     eb:SetCursorPosition(0)
-    eb:SetFocus()
+    if not ns.Gamepad.Enabled() then eb:SetFocus() end
     eb:HighlightText()
 end
 
